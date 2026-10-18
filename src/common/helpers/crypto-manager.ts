@@ -41,9 +41,9 @@ const DECRYPTION_FAILED_MESSAGE =
 /** Shown when the envelope's own fields are unreadable, before any password is tried. */
 const MALFORMED_ENVELOPE_MESSAGE = "This encrypted file is malformed.";
 
-/** Shown when the file is recognisably a TH4 export that this build cannot read. */
+/** Shown when the file is recognisably a fi export that this build cannot read. */
 const UNSUPPORTED_ENVELOPE_MESSAGE =
-  "This encrypted file uses a newer format that this version of TH4 cannot open.";
+  "This encrypted file uses a newer format that this version of fi cannot open.";
 
 /**
  * The marker every encrypted export carries, whatever its envelope version.
@@ -69,7 +69,7 @@ export interface EncryptedEnvelope extends EncryptedFile {
 }
 
 /**
- * "Is this a TH4 encrypted export at all?" — the marker only, deliberately
+ * "Is this a fi encrypted export at all?" — the marker only, deliberately
  * blind to version and payload so that an envelope from a future build is
  * still recognised as one of ours.
  */

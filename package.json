@@ -1,5 +1,5 @@
 {
-  "name": "th4dev",
+  "name": "fi",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,14 +10,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "vite",
-    "dev:https": "TH4_HTTPS=1 vite",
+    "dev:https": "FI_HTTPS=1 vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "sync": "aws s3 sync ./dist/assets/ s3://$BUCKET/assets/ --cache-control 'public, max-age=31536000, immutable' && aws s3 sync ./dist/ s3://$BUCKET --exclude 'assets/*' --cache-control 'no-cache, must-revalidate' && aws cloudfront create-invalidation --distribution-id $DIST_ID --paths '/*'",
-    "deploy": "npm run build && BUCKET=$TH4_BUCKET DIST_ID=$TH4_DIST_ID npm run sync",
+    "deploy": "npm run build && BUCKET=$FI_BUCKET DIST_ID=$FI_DIST_ID npm run sync",
     "deploy:cdk": "npm run build && npm --prefix infra run deploy:all",
     "preview": "vite preview"
   },

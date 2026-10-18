@@ -9,7 +9,7 @@
 # them is a two-line script kept outside version control:
 #
 #   #!/usr/bin/env bash
-#   TH4_BUCKET=... TH4_DIST_ID=... TH4_SITE=https://... \
+#   FI_BUCKET=... FI_DIST_ID=... FI_SITE=https://... \
 #     exec "$HOME/<repo>/scripts/deploy.sh" "$@"
 #
 # What it adds over `npm run deploy`, which it ultimately calls:
@@ -31,7 +31,7 @@ set -euo pipefail
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # One venv, reused: the install is slow enough that doing it per deploy would
 # be felt, and it is kept out of the repo so a build never sees it.
-VENV="${TH4_AWS_VENV:-$HOME/.local/share/th4-deploy/awsenv}"
+VENV="${FI_AWS_VENV:-$HOME/.local/share/fi-deploy/awsenv}"
 
 DRY_RUN=0
 VERIFY=1
@@ -52,14 +52,14 @@ done
 
 # Checked AFTER the arguments, so `--help` works on a machine that has never
 # been configured for a deploy.
-: "${TH4_BUCKET:?set TH4_BUCKET to the target bucket}"
-: "${TH4_DIST_ID:?set TH4_DIST_ID to the CloudFront distribution to invalidate}"
+: "${FI_BUCKET:?set FI_BUCKET to the target bucket}"
+: "${FI_DIST_ID:?set FI_DIST_ID to the CloudFront distribution to invalidate}"
 # Optional: with no site to poll there is nothing to verify against, so the
 # last step is skipped rather than guessed at.
-SITE="${TH4_SITE:-}"
+SITE="${FI_SITE:-}"
 # Optional user:password for a site behind HTTP Basic auth, so the verify step
 # is let in instead of being answered 401 on every attempt.
-SITE_AUTH="${TH4_SITE_AUTH:-}"
+SITE_AUTH="${FI_SITE_AUTH:-}"
 
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m warning:\033[0m %s\n' "$*"; }
@@ -132,15 +132,15 @@ fi
 # policy — assets/ immutable for a year, index.html no-cache, then invalidate,
 # and no --delete so a visitor holding a stale index.html can still fetch the
 # assets it names — lives in exactly one place.
-say "syncing to s3://$TH4_BUCKET and invalidating $TH4_DIST_ID"
-BUCKET="$TH4_BUCKET" DIST_ID="$TH4_DIST_ID" npm run sync
+say "syncing to s3://$FI_BUCKET and invalidating $FI_DIST_ID"
+BUCKET="$FI_BUCKET" DIST_ID="$FI_DIST_ID" npm run sync
 
 # ---------- 6. verify ----------
 if [ "$VERIFY" -eq 0 ]; then
   exit 0
 fi
 if [ -z "$SITE" ]; then
-  say "TH4_SITE is unset, so there is nothing to verify against; skipping"
+  say "FI_SITE is unset, so there is nothing to verify against; skipping"
   exit 0
 fi
 # The entry chunk is content-hashed, so the live index.html naming the one just

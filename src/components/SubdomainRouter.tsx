@@ -13,7 +13,7 @@ import LandingReadme from "./LandingReadme";
 
 /**
  * The calculator pulls in the charting stack, the projection maths and every
- * tool panel.  The landing page is the default route on th4.dev, so that
+ * tool panel.  The landing page is the default route on fi.ak4.dev, so that
  * whole subtree is fetched on demand instead of riding the entry chunk.
  */
 const importCalculator = () => import("./InvestmentCalculatorModern");

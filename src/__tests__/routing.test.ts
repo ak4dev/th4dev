@@ -73,7 +73,7 @@ describe("resolveRouting", () => {
     expect(r.defaultPage).toBe("localhost");
   });
 
-  it.each(["127.0.0.1", "192.168.1.42", "[::1]", "th4dev"])(
+  it.each(["127.0.0.1", "192.168.1.42", "[::1]", "fi"])(
     "treats %s as local, with no subdomain to split off",
     (hostname) => {
       const r = resolveRouting(loc({ hostname }));

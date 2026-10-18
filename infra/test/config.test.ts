@@ -8,14 +8,14 @@ const testTarget: DeploymentTarget = {
   domainName: "app.example.com",
   hostedZoneDomain: "example.com",
   hostedZoneId: "Z0123456789ABCDEF",
-  bucketName: "th4dev-test",
+  bucketName: "fi-test",
 };
 
 describe("loadConfig", () => {
   let tmpDir: string;
 
   beforeAll(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "th4dev-"));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fi-"));
   });
   afterAll(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });

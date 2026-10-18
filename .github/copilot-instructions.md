@@ -1,8 +1,8 @@
-# Copilot Instructions for TH4Dev
+# Copilot Instructions for fi
 
 ## Project Overview
 
-TH4Dev is a React + TypeScript investment calculator with:
+fi is a React + TypeScript investment calculator with:
 
 - Dual-track (A/B) investment growth projections
 - Monte Carlo confidence bands

@@ -1,4 +1,4 @@
-# th4dev — Investment Growth Calculator
+# fi — Investment Growth Calculator
 
 A client-side investment planning app built with React 18, TypeScript, Vite,
 Stitches, Radix UI, and Recharts. Everything runs in the browser — no backend,
@@ -152,7 +152,7 @@ else (`index.html`) is `no-cache`, so a new deploy is picked up immediately.
 
 **There are two deploy paths, and only the first one is live today.**
 
-`th4.dev` is currently served by a CloudFront distribution and an S3 bucket
+`fi.ak4.dev` is currently served by a CloudFront distribution and an S3 bucket
 that were created by hand and belong to no CloudFormation stack. The CDK app
 in `infra/` describes the site it _should_ be, but it has never been deployed
 for this domain: its stack does not exist. Deploying it as-is would not update
@@ -162,7 +162,7 @@ alias, which CloudFront refuses while another distribution holds it.
 **Deploy the live site** (what shipping this app means today):
 
 ```sh
-TH4_BUCKET=<bucket> TH4_DIST_ID=<distribution-id> npm run deploy
+FI_BUCKET=<bucket> FI_DIST_ID=<distribution-id> npm run deploy
 ```
 
 The bucket and distribution ID are not in the repo. `deploy` builds, uploads
@@ -176,16 +176,16 @@ live site until it serves the content-hashed entry chunk that was just built —
 so a deploy that uploaded but never became visible is reported as a failure
 rather than a success.
 
-It reads `TH4_BUCKET` and `TH4_DIST_ID` from the environment and has **no
+It reads `FI_BUCKET` and `FI_DIST_ID` from the environment and has **no
 defaults**, so the script names no bucket, distribution, account or domain.
-`TH4_SITE` is optional; without it the last step has nothing to poll and is
-skipped. If the site sits behind HTTP Basic auth, set `TH4_SITE_AUTH` to
+`FI_SITE` is optional; without it the last step has nothing to poll and is
+skipped. If the site sits behind HTTP Basic auth, set `FI_SITE_AUTH` to
 `user:password` so that poll is let in. Keep your own values in a wrapper
 outside version control:
 
 ```sh
 #!/usr/bin/env bash
-TH4_BUCKET=... TH4_DIST_ID=... TH4_SITE=https://... \
+FI_BUCKET=... FI_DIST_ID=... FI_SITE=https://... \
   exec "$HOME/th4dev/scripts/deploy.sh" "$@"
 ```
 
@@ -199,11 +199,11 @@ scripts/deploy.sh --no-verify  # skip the post-publish fetch
 infrastructure from scratch: bucket, certificate, distribution with security
 headers, and Route 53 aliases. Moving the domain onto it means releasing the
 aliases from the existing distribution first, so it is a migration with a
-cutover, not an update. `th4.dev` is its only target and it provisions the
-apex domain only: no wildcard SANs and no `*.th4.dev` records, though the
-live distribution does serve `*.th4.dev`. The `f.` subdomain the app knows
+cutover, not an update. `fi.ak4.dev` is its only target and it provisions that
+one name only: no wildcard SANs and no `*.fi.ak4.dev` records, though the
+live distribution does serve `*.fi.ak4.dev`. The `f.` subdomain the app knows
 about is a local-development convenience (see Local Subdomain Testing); in
-production the same page is reached as `th4.dev/?p=f`.
+production the same page is reached as `fi.ak4.dev/?p=f`.
 
 Its cache-control policy lives in exactly one place, the `BucketDeployment`
 pair in `infra/lib/static-site-stack.ts`, which is why the `sync` script
@@ -248,7 +248,7 @@ This project supports subdomain-based routing in development.
   127.0.0.1 local.dev f.local.dev
   ```
 
-- Run the dev server with TLS: `npm run dev:https` (that is `TH4_HTTPS=1 vite`;
+- Run the dev server with TLS: `npm run dev:https` (that is `FI_HTTPS=1 vite`;
   the env var is what `vite.config.ts` checks)
 - Open your mapped host with HTTPS, for example: `https://f.local.dev:5173`.
   Opening `f.local.dev` immediately redirects to `local.dev:5173/?p=f`, so

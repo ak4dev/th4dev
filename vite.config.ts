@@ -12,7 +12,7 @@ import mkcert from "vite-plugin-mkcert";
  * because browsers HSTS-preload the whole `.dev` TLD. That flow has its own
  * script: `npm run dev:https` (README, "Local Subdomain Testing").
  */
-const httpsDev = process.env.TH4_HTTPS === "1";
+const httpsDev = process.env.FI_HTTPS === "1";
 
 // https://vite.dev/config/
 export default defineConfig({

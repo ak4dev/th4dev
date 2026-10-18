@@ -8,7 +8,7 @@
  *
  * Usage:
  *   npx cdk deploy --all          # deploy every target
- *   npx cdk deploy Th4Dev-prod    # deploy only "prod"
+ *   npx cdk deploy Fi-prod        # deploy only "prod"
  *   npx cdk diff                  # preview all changes
  */
 
@@ -34,7 +34,7 @@ try {
 }
 
 for (const target of config.deployments) {
-  const stackName = `Th4Dev-${target.id}`;
+  const stackName = `Fi-${target.id}`;
 
   new StaticSiteStack(app, stackName, {
     target,
@@ -43,9 +43,9 @@ for (const target of config.deployments) {
       // loadConfig() guarantees this is us-east-1, where CloudFront needs the cert
       region: target.region ?? STACK_REGION,
     },
-    description: `th4dev static site: ${target.domainName}`,
+    description: `fi static site: ${target.domainName}`,
     tags: {
-      Project: "th4dev",
+      Project: "fi",
       Environment: target.id,
       ManagedBy: "cdk",
     },

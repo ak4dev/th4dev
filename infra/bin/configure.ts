@@ -100,7 +100,7 @@ async function promptTarget(
   const bucketName = await askRequired(
     rl,
     "  S3 bucket name",
-    existing?.bucketName || `th4dev-${id}`,
+    existing?.bucketName || `fi-${id}`,
   );
 
   return { id, domainName, hostedZoneDomain, hostedZoneId, bucketName };
@@ -113,7 +113,7 @@ async function main(): Promise<void> {
   });
 
   console.log("╔══════════════════════════════════════════╗");
-  console.log("║   th4dev — Deployment Configuration      ║");
+  console.log("║   fi — Deployment Configuration          ║");
   console.log("╚══════════════════════════════════════════╝\n");
 
   const config = loadExisting();
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
   console.log("\nNext steps:");
   console.log("  1. Build the frontend: cd .. && npm run build");
   console.log("  2. Deploy all stacks:  cd infra && npx cdk deploy --all");
-  console.log("  3. Or deploy one:      npx cdk deploy Th4Dev-<id>\n");
+  console.log("  3. Or deploy one:      npx cdk deploy Fi-<id>\n");
 }
 
 main().catch((err) => {

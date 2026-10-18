@@ -52,7 +52,7 @@ const PERMISSIONS_POLICY = [
 ].join(", ");
 
 /**
- * Props for a single th4dev static site deployment.
+ * Props for a single fi static site deployment.
  */
 export interface StaticSiteStackProps extends cdk.StackProps {
   target: DeploymentTarget;

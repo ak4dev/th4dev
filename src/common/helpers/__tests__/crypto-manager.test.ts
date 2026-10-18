@@ -16,7 +16,7 @@ import type { EncryptedEnvelope } from "../crypto-manager";
 const GENERIC_FAILURE = "Incorrect password, or the file is corrupted.";
 const MALFORMED = "This encrypted file is malformed.";
 const UNSUPPORTED =
-  "This encrypted file uses a newer format that this version of TH4 cannot open.";
+  "This encrypted file uses a newer format that this version of fi cannot open.";
 
 /** A syntactically valid envelope to mutate one field of at a time. */
 const baseEnvelope = (): EncryptedEnvelope => ({
@@ -160,7 +160,7 @@ describe("isEncryptedEnvelope", () => {
 });
 
 describe("isEncryptedFile", () => {
-  it("still recognises an envelope from a future build as a TH4 encrypted file", () => {
+  it("still recognises an envelope from a future build as a fi encrypted file", () => {
     const future = craft({ version: 2, kdf: "Argon2id" });
     // Recognised as ours, so the UI can say "can't open this" instead of
     // falling through to the state guard and reporting "Invalid state file".

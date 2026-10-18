@@ -29,7 +29,7 @@ const testTarget: DeploymentTarget = {
   domainName: "app.example.com",
   hostedZoneDomain: "example.com",
   hostedZoneId: "Z0123456789ABCDEF",
-  bucketName: "th4dev-test",
+  bucketName: "fi-test",
 };
 
 /**
@@ -52,7 +52,7 @@ function synth(...overrides: Partial<DeploymentTarget>[]): Template[] {
   return overrides
     .map((o) => {
       const target = { ...testTarget, ...o };
-      return new StaticSiteStack(app, `Th4Dev-${target.id}`, { target, env });
+      return new StaticSiteStack(app, `Fi-${target.id}`, { target, env });
     })
     .map((stack) => Template.fromStack(stack));
 }
@@ -106,7 +106,7 @@ describe("StaticSiteStack", () => {
 
   test("creates an S3 bucket with block public access", () => {
     template.hasResourceProperties("AWS::S3::Bucket", {
-      BucketName: "th4dev-test",
+      BucketName: "fi-test",
       PublicAccessBlockConfiguration: {
         BlockPublicAcls: true,
         BlockPublicPolicy: true,
@@ -332,7 +332,7 @@ describe("StaticSiteStack", () => {
   test("rejects a stack region other than us-east-1", () => {
     expect(
       () =>
-        new StaticSiteStack(new cdk.App(), "Th4Dev-eu", {
+        new StaticSiteStack(new cdk.App(), "Fi-eu", {
           target: testTarget,
           env: { ...env, region: "eu-west-1" },
         }),
@@ -343,14 +343,14 @@ describe("StaticSiteStack", () => {
 describe("StaticSiteStack — multiple targets", () => {
   test("each target produces an independent stack", () => {
     const [prod, dev] = synth(
-      { id: "prod", domainName: "prod.example.com", bucketName: "th4dev-prod" },
-      { id: "dev", domainName: "dev.example.com", bucketName: "th4dev-dev" },
+      { id: "prod", domainName: "prod.example.com", bucketName: "fi-prod" },
+      { id: "dev", domainName: "dev.example.com", bucketName: "fi-dev" },
     );
 
     prod.hasResourceProperties("AWS::S3::Bucket", {
-      BucketName: "th4dev-prod",
+      BucketName: "fi-prod",
     });
-    dev.hasResourceProperties("AWS::S3::Bucket", { BucketName: "th4dev-dev" });
+    dev.hasResourceProperties("AWS::S3::Bucket", { BucketName: "fi-dev" });
     prod.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: { Aliases: ["prod.example.com"] },
     });
@@ -366,14 +366,14 @@ describe("StaticSiteStack — multiple targets", () => {
         domainName: "app.alpha.com",
         hostedZoneDomain: "alpha.com",
         hostedZoneId: "ZAAAA",
-        bucketName: "th4dev-alpha",
+        bucketName: "fi-alpha",
       },
       {
         id: "beta",
         domainName: "app.beta.io",
         hostedZoneDomain: "beta.io",
         hostedZoneId: "ZBBBB",
-        bucketName: "th4dev-beta",
+        bucketName: "fi-beta",
       },
     );
 

@@ -88,7 +88,7 @@ export default function PdfExportButton({
     try {
       const generatePdfReport = await loadPdfRenderer();
       await generatePdfReport({
-        title: "TH4 Investment Report",
+        title: "fi Investment Report",
         generatedAt: new Date().toLocaleString(),
         assumptions,
         metrics,

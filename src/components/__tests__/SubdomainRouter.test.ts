@@ -9,7 +9,7 @@ import {
 
 /**
  * The calculator is behind React.lazy so the landing route — the default on
- * th4.dev — does not pay for it. That split is otherwise a SILENT invariant:
+ * fi.ak4.dev — does not pay for it. That split is otherwise a SILENT invariant:
  * a static import of the calculator anywhere in the entry graph would put
  * ~430 kB back with no signal from the suite or the type checker.
  *
@@ -54,7 +54,7 @@ describe("SubdomainRouter", () => {
   });
 
   it("renders the landing page for any other page, with no calculator", () => {
-    const html = render("th4");
+    const html = render("fi");
     expect(html).not.toContain("Loading the calculator");
     expect(html).not.toContain("Investment A Current Amount");
     expect(html.length).toBeGreaterThan(200);

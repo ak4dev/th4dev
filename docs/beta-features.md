@@ -1,6 +1,6 @@
-# TH4Dev Beta Feature Specifications
+# fi Beta Feature Specifications
 
-Planned features for the TH4Dev investment calculator. Each feature is
+Planned features for the fi investment calculator. Each feature is
 scoped as a single commit with all code, types, tests, and integration.
 
 ---

@@ -2,10 +2,10 @@
   "deployments": [
     {
       "id": "prod",
-      "domainName": "th4.dev",
-      "hostedZoneDomain": "th4.dev",
+      "domainName": "fi.ak4.dev",
+      "hostedZoneDomain": "ak4.dev",
       "hostedZoneId": "ZXXXXXXXXXXXXX",
-      "bucketName": "th4dev-prod",
+      "bucketName": "fi-prod",
       "region": "us-east-1"
     }
   ]
