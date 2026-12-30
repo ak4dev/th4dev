@@ -10,7 +10,7 @@ import {
   SliderInlineLabel,
   SliderInputGroup,
   SliderValueInput,
-} from "./NumericInputs";
+} from "./numeric-input-parts";
 import {
   SliderRoot,
   SliderTrack,

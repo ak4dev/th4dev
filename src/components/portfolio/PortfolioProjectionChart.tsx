@@ -20,6 +20,7 @@ import { formatPrice } from "../../common/helpers/format";
 import {
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
+  tooltipYear,
 } from "../ui/primitives";
 
 /* ==================================================
@@ -119,10 +120,10 @@ export default function PortfolioProjectionChart({
             }}
           />
           <Tooltip
-            formatter={(v: number | undefined) =>
-              v != null ? formatPrice(v) : ""
+            formatter={(price: unknown) =>
+              typeof price === "number" ? formatPrice(price) : ""
             }
-            labelFormatter={(label) => `Year: ${label}`}
+            labelFormatter={tooltipYear}
             contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
             itemStyle={CHART_TOOLTIP_ITEM_STYLE}
           />

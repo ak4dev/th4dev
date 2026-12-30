@@ -29,6 +29,7 @@ import { CHART_HEIGHT } from "../common/constants/app-constants";
 import {
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
+  tooltipYear,
 } from "./ui/primitives";
 
 /* ==================================================
@@ -280,15 +281,13 @@ export function InvestmentLineChart({
             }}
           />
           <Tooltip
-            formatter={(
-              value: number | string | (string | number)[] | undefined,
-            ) => {
+            formatter={(value: unknown) => {
               if (typeof value === "number") return compact(value);
               if (Array.isArray(value) && value.length === 2)
                 return `${compact(Number(value[0]))} - ${compact(Number(value[1]))}`;
               return "";
             }}
-            labelFormatter={(label) => `Year: ${label}`}
+            labelFormatter={tooltipYear}
             contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
             itemStyle={CHART_TOOLTIP_ITEM_STYLE}
           />

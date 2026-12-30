@@ -5,6 +5,7 @@
  * are reused across feature panels and modals.
  * ================================================== */
 
+import type { ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Slider from "@radix-ui/react-slider";
 import { styled, keyframes } from "../../../stitches.config";
@@ -230,6 +231,15 @@ export const CHART_TOOLTIP_CONTENT_STYLE = {
 export const CHART_TOOLTIP_ITEM_STYLE = {
   color: "var(--colors-foreground)",
 } as const;
+
+/**
+ * A tooltip's heading. Recharts passes the label as anything React can draw,
+ * but every x axis here is a year, so that is all this reads.
+ */
+export const tooltipYear = (label: ReactNode): string =>
+  typeof label === "string" || typeof label === "number"
+    ? `Year: ${label}`
+    : "";
 
 /* ---------- Dialog scaffolding ---------- */
 
