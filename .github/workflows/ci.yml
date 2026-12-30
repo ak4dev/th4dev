@@ -79,8 +79,12 @@ jobs:
         working-directory: infra
 
   browser:
-    name: Browser (tabs, pasting, phones, focus)
+    name: Browser (${{ matrix.browser }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -93,6 +97,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Builds the app itself, and drives it in the Chrome the runner ships with
+      # The runner ships with Chrome. The other two are Playwright's builds, and
+      # webkit is the engine inside Safari.
+      - name: Install ${{ matrix.browser }}
+        if: matrix.browser != 'chrome'
+        run: npx playwright-core install --with-deps ${{ matrix.browser }}
+
+      # Builds the app itself, and drives it
       - name: Browser tests
         run: npm run test:browser
+        env:
+          FI_BROWSER: ${{ matrix.browser }}

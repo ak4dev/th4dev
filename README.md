@@ -165,13 +165,20 @@ npm run build        # tsc -b + vite build → dist/
 same five checks — `lint`, `typecheck`, `format:check`, `test`, `build` — run
 in CI (`.github/workflows/ci.yml`) and in CodeBuild (`buildspec.yml`).
 
-`npm run test:browser` runs in CI as well, as a job of its own. It covers what
-only a browser can answer: two tabs sharing one saved plan, pasting, an encrypted
-export and back, price lookups, the error screen, what fits on a phone, where the
+`npm run test:browser` runs in CI as well, as a job of its own, in Chrome, Firefox
+and WebKit (the engine inside Safari). It covers what only a browser can answer:
+two tabs sharing one saved plan, pasting, an encrypted export and back, price
+lookups, the PDF's chart, the error screen, what fits on a phone, where the
 keyboard is, and that the app works under the live site's content security policy.
-It downloads nothing and uses the Chrome already
-installed; point `FI_CHROME` at another Chromium to use that instead
-(`FI_CHROME=/usr/bin/chromium npm run test:browser`).
+
+On your machine it uses the Chrome already installed and downloads nothing; point
+`FI_CHROME` at another Chromium to use that instead
+(`FI_CHROME=/usr/bin/chromium npm run test:browser`). For one of the others:
+
+```bash
+npx playwright-core install firefox          # or webkit
+FI_BROWSER=firefox npm run test:browser
+```
 
 The dev server answers this machine only. One the whole network can reach is also
 one that every flaw in it reaches, and Vite has had one that ran code on the

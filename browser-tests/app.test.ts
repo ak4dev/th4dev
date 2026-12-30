@@ -10,6 +10,8 @@ import {
 } from "vitest";
 import {
   chromium,
+  firefox,
+  webkit,
   type Browser,
   type BrowserContext,
   type Page,
@@ -25,12 +27,21 @@ let context: BrowserContext;
 /** Anything the page should not have done, gathered across a whole test */
 let trouble: string[];
 
-beforeAll(async () => {
-  // The installed Chrome or Chromium; nothing is downloaded for this
+/**
+ * The installed Chrome or Chromium, for which nothing is downloaded, unless
+ * FI_BROWSER asks for one of the engines Playwright brings: `firefox`, or
+ * `webkit`, which is the one inside Safari.
+ */
+const launch = (): Promise<Browser> => {
+  if (process.env.FI_BROWSER === "firefox") return firefox.launch();
+  if (process.env.FI_BROWSER === "webkit") return webkit.launch();
   const executablePath = process.env.FI_CHROME;
-  browser = await chromium.launch(
+  return chromium.launch(
     executablePath ? { executablePath } : { channel: "chrome" },
   );
+};
+beforeAll(async () => {
+  browser = await launch();
 });
 afterAll(async () => {
   await browser?.close();
@@ -195,19 +206,26 @@ describe("storage", () => {
 
 describe("entering amounts", () => {
   it("reads a pasted amount whatever is written around it", async () => {
-    await newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+    await newContext();
     const page = await open();
     const amount = box(page, "Investment A Current Amount");
+    // Copied from a box on the page, since only Chrome grants a test the
+    // clipboard itself
+    await page.evaluate(() => {
+      const source = document.createElement("textarea");
+      source.id = "copy-from";
+      document.body.append(source);
+    });
+    const source = page.locator("#copy-from");
     for (const [pasted, shown] of [
       ["$250,000.00", "$250,000"],
       ["USD 1,250,000.00", "$1,250,000"],
       ["1,000,000,000", "$1,000,000,000"],
       ["99999999999999", "$999,999,999,999"],
     ]) {
-      await page.evaluate(
-        (text) => navigator.clipboard.writeText(text),
-        pasted,
-      );
+      await source.fill(pasted);
+      await source.press("Control+A");
+      await source.press("Control+C");
       await amount.click();
       await page.keyboard.press("Control+A");
       await page.keyboard.press("Control+V");
@@ -220,10 +238,12 @@ describe("entering amounts", () => {
     await newContext();
     const page = await open();
     const amount = box(page, "Investment A Current Amount");
-    await page.keyboard.press("Tab");
-    expect(await amount.evaluate((el) => el === document.activeElement)).toBe(
-      true,
-    );
+    // The first stop, but for Firefox, which stops at a scrolling page itself
+    const reached = () =>
+      amount.evaluate((el) => el === document.activeElement);
+    for (let i = 0; i < 2 && !(await reached()); i++)
+      await page.keyboard.press("Tab");
+    expect(await reached()).toBe(true);
     await page.keyboard.type("77000");
     await page.keyboard.press("Tab");
     expect(await amount.inputValue()).toBe("$77,000");
@@ -473,7 +493,8 @@ describe("the simulation", () => {
     await row(page, "(A+B) Median Outcome").waitFor();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export PDF" }).click();
-    expect((await download).suggestedFilename()).toMatch(
+    const report = await download;
+    expect(report.suggestedFilename()).toMatch(
       /^investment-report-\d{4}-\d{2}-\d{2}\.pdf$/,
     );
   });

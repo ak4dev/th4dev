@@ -93,7 +93,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 ## Testing
 
 - Run app tests: `npx vitest run`
-- Run browser tests: `npm run test:browser` (builds the app, needs Chrome installed)
+- Run browser tests: `npm run test:browser` (builds the app, needs Chrome installed; `FI_BROWSER=firefox` or `webkit` for the others)
 - Run CDK tests: `cd infra && npx jest` (needs no `deploy-config.json`; tests use temp files)
 - Use `vi.useFakeTimers()` frozen to Jan 15, 2026 for time-sensitive tests
 - `InvestmentCalculator` class is instantiated fresh per test
