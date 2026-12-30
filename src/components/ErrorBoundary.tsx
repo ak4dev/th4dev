@@ -52,7 +52,7 @@ const Title = styled("h1", {
   marginBottom: "0.75rem",
   fontSize: "1.1rem",
   fontWeight: 600,
-  color: "$red",
+  color: "$redInk",
 });
 
 const Body = styled("p", {
@@ -87,7 +87,7 @@ const Message = styled("pre", {
   padding: "0.65rem 0.75rem",
   borderRadius: 6,
   backgroundColor: "$background",
-  color: "$red",
+  color: "$redInk",
   fontSize: "0.78rem",
   whiteSpace: "pre-wrap",
   wordBreak: "break-word",
@@ -100,7 +100,7 @@ const ButtonRow = styled("div", {
 });
 
 const DangerButton = styled(SecondaryButton, {
-  backgroundColor: "$red",
+  backgroundColor: "$redInk",
   color: "$background",
   fontWeight: 600,
 });

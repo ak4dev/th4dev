@@ -94,7 +94,7 @@ const ColLabel = styled("span", {
 const SymbolTag = styled("span", {
   fontSize: "0.875rem",
   fontWeight: 600,
-  color: "$cyan",
+  color: "$cyanInk",
 });
 
 const NumberInput = styled("input", {
@@ -113,9 +113,9 @@ const Cell = styled("span", {
   variants: {
     tone: {
       input: { textAlign: "left" },
-      price: { color: "$green" },
-      met: { color: "$green" },
-      unmet: { color: "$red" },
+      price: { color: "$greenInk" },
+      met: { color: "$greenInk" },
+      unmet: { color: "$redInk" },
     },
   },
   [CARDS]: {
@@ -143,8 +143,8 @@ const AllocationSum = styled("span", {
   fontSize: "0.75rem",
   variants: {
     valid: {
-      true: { color: "$green" },
-      false: { color: "$orange" },
+      true: { color: "$greenInk" },
+      false: { color: "$orangeInk" },
     },
   },
 });
@@ -174,7 +174,7 @@ const PortfolioValueValue = styled("span", {
   fontSize: "0.75rem",
   fontWeight: 700,
   letterSpacing: "0.01em",
-  color: "$green",
+  color: "$greenInk",
 });
 
 const PortfolioMeta = styled("span", {

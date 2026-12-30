@@ -73,7 +73,7 @@ export const PanelTitle = styled("h3", {
   marginBottom: "16px",
   fontSize: "0.95rem",
   fontWeight: 600,
-  color: "$cyan",
+  color: "$cyanInk",
   display: "flex",
   alignItems: "center",
   gap: "8px",
@@ -135,9 +135,9 @@ export const PanelButton = styled("button", {
   color: "$background",
   variants: {
     color: {
-      cyan: { backgroundColor: "$cyan" },
-      green: { backgroundColor: "$green" },
-      red: { backgroundColor: "$red" },
+      cyan: { backgroundColor: "$cyanInk" },
+      green: { backgroundColor: "$greenInk" },
+      red: { backgroundColor: "$redInk" },
       muted: { backgroundColor: "$label" },
     },
     size: {
@@ -370,12 +370,12 @@ export const IconButton = styled("button", {
   alignItems: "center",
   color: "$label",
   borderRadius: 2,
-  "&:hover": { color: "$red" },
+  "&:hover": { color: "$redInk" },
   ...focusRing,
 });
 
 export const ErrorText = styled("p", {
-  color: "$red",
+  color: "$redInk",
   fontSize: "0.75rem",
   margin: 0,
 });

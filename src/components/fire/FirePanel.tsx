@@ -77,11 +77,11 @@ const MetricValue = styled("span", {
   color: "$foreground",
   variants: {
     color: {
-      green: { color: "$green" },
-      orange: { color: "$orange" },
-      red: { color: "$red" },
-      cyan: { color: "$cyan" },
-      purple: { color: "$purple" },
+      green: { color: "$greenInk" },
+      orange: { color: "$orangeInk" },
+      red: { color: "$redInk" },
+      cyan: { color: "$cyanInk" },
+      purple: { color: "$purpleInk" },
     },
   },
 });
@@ -143,10 +143,10 @@ const BadgeTag = styled("span", {
   letterSpacing: "0.06em",
   variants: {
     variant: {
-      achieved: { backgroundColor: "$green", color: "$background" },
-      onTrack: { backgroundColor: "$cyan", color: "$background" },
-      needsWork: { backgroundColor: "$orange", color: "$background" },
-      shortfall: { backgroundColor: "$red", color: "$foreground" },
+      achieved: { backgroundColor: "$greenInk", color: "$background" },
+      onTrack: { backgroundColor: "$cyanInk", color: "$background" },
+      needsWork: { backgroundColor: "$orangeInk", color: "$background" },
+      shortfall: { backgroundColor: "$redInk", color: "$background" },
     },
   },
 });

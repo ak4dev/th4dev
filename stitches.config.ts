@@ -4,6 +4,7 @@
 
 import { createStitches } from "@stitches/react";
 import { DEFAULT_THEME } from "./src/common/constants/app-constants";
+import { inkFor } from "./src/common/helpers/ink";
 
 /* ==================================================
  * Theme Definitions
@@ -17,8 +18,11 @@ import { DEFAULT_THEME } from "./src/common/constants/app-constants";
  * moved towards it until small print reads at 4.5:1 on both `background` and
  * `currentLine`, which `comment` itself manages in one theme out of fourteen
  * (1.4:1 in Nord). `onPurple` is the text on a purple button, which is the page
- * colour where that is dark enough to read and black where it is not. A test
- * holds every theme to both.
+ * colour where that is dark enough to read and black where it is not.
+ *
+ * The accents are for fills. Coloured TEXT and chart lines use the accent's
+ * `Ink` (`greenInk`), which `withInks` below works out for every theme. A test
+ * holds each of them to 4.5:1 as well.
  */
 export const themeObjects = {
   dracula: {
@@ -263,6 +267,31 @@ export const themeObjects = {
 
 export type ThemeKey = keyof typeof themeObjects;
 
+type Accent =
+  "cyan" | "green" | "orange" | "pink" | "purple" | "red" | "yellow";
+type Palette = (typeof themeObjects)[ThemeKey]["colors"];
+
+/** A palette with a readable shade of each accent beside it */
+export const withInks = (
+  colors: Palette,
+): Palette & Record<`${Accent}Ink`, string> => {
+  const ink = (accent: Accent) =>
+    inkFor(colors[accent], colors.foreground, [
+      colors.background,
+      colors.currentLine,
+    ]);
+  return {
+    ...colors,
+    cyanInk: ink("cyan"),
+    greenInk: ink("green"),
+    orangeInk: ink("orange"),
+    pinkInk: ink("pink"),
+    purpleInk: ink("purple"),
+    redInk: ink("red"),
+    yellowInk: ink("yellow"),
+  };
+};
+
 /* ==================================================
  * Stitches Setup
  * ================================================== */
@@ -272,7 +301,7 @@ export type ThemeKey = keyof typeof themeObjects;
  */
 export const { styled, globalCss, createTheme, keyframes } = createStitches({
   theme: {
-    colors: themeObjects[DEFAULT_THEME].colors,
+    colors: withInks(themeObjects[DEFAULT_THEME].colors),
     fonts: { body: "Fira Code, monospace" },
   },
 });
@@ -287,7 +316,7 @@ export const { styled, globalCss, createTheme, keyframes } = createStitches({
 export const themeClasses: Record<string, string> = Object.fromEntries(
   Object.entries(themeObjects).map(([key, themeObj]) => [
     key,
-    createTheme(`${key}-theme`, { colors: themeObj.colors }),
+    createTheme(`${key}-theme`, { colors: withInks(themeObj.colors) }),
   ]),
 );
 

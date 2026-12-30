@@ -40,9 +40,9 @@ const Button = styled("button", {
   transition: "all 0.15s",
   marginTop: "12px",
   "&:hover": {
-    backgroundColor: "$cyan",
+    backgroundColor: "$cyanInk",
     color: "$background",
-    borderColor: "$cyan",
+    borderColor: "$cyanInk",
   },
   "&:disabled": {
     opacity: 0.5,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { themeObjects } from "../../stitches.config";
+import { themeObjects, withInks } from "../../stitches.config";
 
 /**
  * WCAG 2 contrast. Small print needs 4.5:1, and most of what this app prints
@@ -24,7 +24,23 @@ describe("every theme can be read", () => {
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
   });
 
+  it("leaves an accent alone where it can be read already", () => {
+    const { colors } = themeObjects.tokyoNight;
+    const { greenInk, redInk } = withInks(colors);
+    expect([greenInk, redInk]).toEqual([colors.green, colors.red]);
+  });
+
   for (const [name, { colors }] of Object.entries(themeObjects)) {
+    it(`${name}: coloured text and chart lines, and text on a coloured button`, () => {
+      const inks = Object.entries(withInks(colors)).filter(([token]) =>
+        token.endsWith("Ink"),
+      );
+      expect(inks).toHaveLength(7);
+      for (const [token, ink] of inks)
+        for (const surface of [colors.background, colors.currentLine])
+          expect(contrast(ink, surface), token).toBeGreaterThanOrEqual(4.5);
+    });
+
     it(`${name}: labels and text on the page and on a panel`, () => {
       for (const surface of [colors.background, colors.currentLine]) {
         expect(contrast(colors.label, surface)).toBeGreaterThanOrEqual(4.5);

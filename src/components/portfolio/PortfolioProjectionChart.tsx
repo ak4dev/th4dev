@@ -54,13 +54,13 @@ const GRID_STROKE =
 
 /** Recharts line colors cycled for each symbol */
 const LINE_COLORS = [
-  "var(--colors-cyan)",
-  "var(--colors-green)",
-  "var(--colors-orange)",
-  "var(--colors-pink)",
-  "var(--colors-purple)",
-  "var(--colors-yellow)",
-  "var(--colors-red)",
+  "var(--colors-cyanInk)",
+  "var(--colors-greenInk)",
+  "var(--colors-orangeInk)",
+  "var(--colors-pinkInk)",
+  "var(--colors-purpleInk)",
+  "var(--colors-yellowInk)",
+  "var(--colors-redInk)",
 ];
 
 /* ==================================================

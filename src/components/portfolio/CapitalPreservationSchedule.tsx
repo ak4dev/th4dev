@@ -88,9 +88,9 @@ const StatusChip = styled("div", {
   border: "1px solid transparent",
   variants: {
     status: {
-      safe: { borderColor: "$green", color: "$green" },
-      warn: { borderColor: "$orange", color: "$orange" },
-      danger: { borderColor: "$red", color: "$red" },
+      safe: { borderColor: "$greenInk", color: "$greenInk" },
+      warn: { borderColor: "$orangeInk", color: "$orangeInk" },
+      danger: { borderColor: "$redInk", color: "$redInk" },
     },
   },
 });
@@ -103,6 +103,7 @@ const TableWrap = styled("div", {
   overflow: "auto",
   borderRadius: 6,
   border: "1px solid $comment",
+  ...focusRing,
 });
 
 const Table = styled("table", {
@@ -130,31 +131,35 @@ const Td = styled("td", {
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   "&:first-child": { textAlign: "left", color: "$label" },
+  // Marked rows sit on the page colour, not on a tint: every ink can be read
+  // on the page colour, and a tint of anything takes that away again
   variants: {
     highlight: {
       true: {
-        backgroundColor: tint("purple", 12),
+        backgroundColor: "$background",
         fontWeight: 600,
+        "&:first-child": { boxShadow: "inset 3px 0 0 $colors$purple" },
       },
     },
     highlightB: {
       true: {
-        backgroundColor: tint("green", 10),
+        backgroundColor: "$background",
         fontWeight: 600,
+        "&:first-child": { boxShadow: "inset 3px 0 0 $colors$green" },
       },
     },
     daily: {
       true: {
-        backgroundColor: tint("comment", 10),
+        backgroundColor: "$background",
         fontSize: "0.7rem",
       },
     },
     tone: {
       neutral: { color: "$foreground" },
-      safe: { color: "$green" },
-      warn: { color: "$yellow" },
-      high: { color: "$orange" },
-      danger: { color: "$red" },
+      safe: { color: "$greenInk" },
+      warn: { color: "$yellowInk" },
+      high: { color: "$orangeInk" },
+      danger: { color: "$redInk" },
     },
   },
 });
@@ -164,8 +169,8 @@ const RowNote = styled("span", {
   fontSize: "0.65rem",
   variants: {
     tone: {
-      primary: { color: "$purple" },
-      secondary: { color: "$green" },
+      primary: { color: "$purpleInk" },
+      secondary: { color: "$greenInk" },
     },
   },
 });
@@ -387,7 +392,12 @@ export default function CapitalPreservationSchedule({
         is paid in or taken out.
       </HelperText>
 
-      <TableWrap>
+      {/* Focusable, because otherwise only a mouse or a finger can scroll it */}
+      <TableWrap
+        role="region"
+        aria-label="Capital preservation schedule"
+        tabIndex={0}
+      >
         <Table>
           <thead>
             <tr>

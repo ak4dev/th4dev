@@ -67,7 +67,7 @@ const EncryptToggleButton = styled(SidebarButton, {
   "&:hover": { color: "$foreground" },
   variants: {
     enabled: {
-      true: { color: "$green" },
+      true: { color: "$greenInk" },
     },
   },
 });
@@ -103,7 +103,7 @@ const PlainExportNote = styled("p", {
   fontSize: "0.55rem",
   lineHeight: 1.3,
   textAlign: "center",
-  color: "$orange",
+  color: "$orangeInk",
 });
 
 /* ==================================================

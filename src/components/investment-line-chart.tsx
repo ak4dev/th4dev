@@ -70,9 +70,13 @@ const MC_SERIES: Record<
   McSeriesKey,
   { color: string; label: string; bandPrefix: string }
 > = {
-  mc: { color: "var(--colors-purple)", label: "Median (MC)", bandPrefix: "" },
+  mc: {
+    color: "var(--colors-purpleInk)",
+    label: "Median (MC)",
+    bandPrefix: "",
+  },
   mcB: {
-    color: "var(--colors-green)",
+    color: "var(--colors-greenInk)",
     label: "Median B (MC)",
     bandPrefix: "B ",
   },
@@ -113,8 +117,8 @@ function getPerformanceColor(
   const start = initialAmount ?? matrix[0][track];
   const end = matrix[matrix.length - 1][track];
 
-  if (end < 0) return "var(--colors-red)";
-  if (end < start) return "var(--colors-orange)";
+  if (end < 0) return "var(--colors-redInk)";
+  if (end < start) return "var(--colors-orangeInk)";
 
   return defaultColor;
 }
@@ -211,8 +215,8 @@ export function InvestmentLineChart({
 
   // CSS color variables
   const fg = "var(--colors-foreground)";
-  const cyan = "var(--colors-cyan)";
-  const green = "var(--colors-green)";
+  const cyan = "var(--colors-cyanInk)";
+  const green = "var(--colors-greenInk)";
 
   // Determine line colors based on performance
   const investmentAColor = getPerformanceColor(

@@ -50,7 +50,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 - **Formatting**: Prettier (pinned devDependency, default config) formats the whole repo — `npm run format` writes, `prettier --check .` verifies. Prettier's defaults put semicolons at EOL; match the surrounding file, never restyle it.
 - **Comments**: Only when clarifying non-obvious logic. No commented-out code.
 - **No emojis**: Never use emoji characters in UI text, labels, or code unless explicitly requested by the user.
-- **Theme colors**: Always use Stitches theme tokens (`$cyan`, `$green`, `$comment`, etc.) for colors. Quiet TEXT is `$label`; `$comment` is for borders and fills, and is too faint to read in most themes. Never hardcode colors outside of `stitches.config.ts` theme definitions.
+- **Theme colors**: Always use Stitches theme tokens (`$cyan`, `$green`, `$comment`, etc.) for colors. Quiet TEXT is `$label`; `$comment` is for borders and fills, and is too faint to read in most themes. Coloured TEXT and chart lines use the accent's `Ink` (`$greenInk`), worked out per theme to be readable; the plain accent is for fills. Never hardcode colors outside of `stitches.config.ts` theme definitions.
 - **Conventional Commits**: All commits must follow Conventional Commits format (`type(scope): description`).
 - **No auto-push**: Never `git push` unless the user explicitly asks. Commit locally only.
 

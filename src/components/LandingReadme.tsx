@@ -145,7 +145,7 @@ const Heading = styled("h2", {
   margin: 0,
   fontSize: "0.95rem",
   fontWeight: 600,
-  color: "$cyan",
+  color: "$cyanInk",
   variants: {
     level: {
       page: { fontSize: "1.6rem", color: "$foreground" },
@@ -228,7 +228,9 @@ const StorageBar = styled("div", {
   },
   "& p": { fontSize: "0.78rem", lineHeight: 1.5 },
   variants: {
-    on: { true: { borderColor: "$orange", "& strong": { color: "$orange" } } },
+    on: {
+      true: { borderColor: "$orange", "& strong": { color: "$orangeInk" } },
+    },
   },
 });
 
@@ -250,7 +252,7 @@ const Notice = styled("p", {
   color: "$label",
   fontSize: "0.78rem",
   lineHeight: 1.5,
-  "& strong": { color: "$orange", fontWeight: 600 },
+  "& strong": { color: "$orangeInk", fontWeight: 600 },
 });
 
 const ToggleSwitch = styled("button", {

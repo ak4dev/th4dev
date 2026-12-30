@@ -74,9 +74,9 @@ export default function DateAmountTable({
 
   /** Text colour of a balance relative to the starting amount */
   const getColor = (val: number): string => {
-    if (val < 0) return "var(--colors-red)";
-    if (val < initialAmount) return "var(--colors-orange)";
-    return "var(--colors-green)";
+    if (val < 0) return "var(--colors-redInk)";
+    if (val < initialAmount) return "var(--colors-orangeInk)";
+    return "var(--colors-greenInk)";
   };
 
   return (
@@ -105,7 +105,9 @@ export default function DateAmountTable({
               <Td
                 style={{
                   color:
-                    pctChange < 0 ? "var(--colors-red)" : "var(--colors-green)",
+                    pctChange < 0
+                      ? "var(--colors-redInk)"
+                      : "var(--colors-greenInk)",
                 }}
               >
                 {pctChange.toFixed(1)}%

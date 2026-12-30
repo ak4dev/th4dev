@@ -83,7 +83,7 @@ const fadeCheck = keyframes({
 const ConfirmCheck = styled("span", {
   display: "inline-flex",
   alignItems: "center",
-  color: "$green",
+  color: "$greenInk",
   marginLeft: "4px",
   animation: `${String(fadeCheck)} 1.4s ease forwards`,
 });
@@ -179,7 +179,7 @@ const ItemCategory = styled("span", {
 const ItemAmount = styled("span", {
   fontSize: "0.9rem",
   fontWeight: 600,
-  color: "$green",
+  color: "$greenInk",
   whiteSpace: "nowrap",
   minWidth: "70px",
   textAlign: "right",
@@ -193,7 +193,7 @@ const EditButton = styled(IconButton, {
   // Keyboard focus gets the same treatment as hover; IconButton supplies the
   // focus ring itself.
   "&:hover, &:focus-visible": {
-    color: "$cyan",
+    color: "$cyanInk",
     backgroundColor: "$currentLine",
   },
 });
@@ -204,7 +204,7 @@ const DeleteButton = styled(IconButton, {
   borderRadius: "4px",
   transition: "color 0.15s, background-color 0.15s",
   "&:hover, &:focus-visible": {
-    color: "$red",
+    color: "$redInk",
     backgroundColor: "$currentLine",
   },
 });
@@ -235,9 +235,9 @@ const TotalValue = styled("span", {
   alignItems: "center",
   variants: {
     color: {
-      green: { color: "$green" },
-      cyan: { color: "$cyan" },
-      orange: { color: "$orange" },
+      green: { color: "$greenInk" },
+      cyan: { color: "$cyanInk" },
+      orange: { color: "$orangeInk" },
     },
   },
   defaultVariants: { color: "green" },

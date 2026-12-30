@@ -86,7 +86,7 @@ const StartPriceRow = styled("div", {
 const SymbolLabel = styled("span", {
   fontSize: "0.8rem",
   fontWeight: 600,
-  color: "$cyan",
+  color: "$cyanInk",
 });
 
 const SmallInput = styled("input", {
