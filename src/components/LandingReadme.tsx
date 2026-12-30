@@ -7,89 +7,122 @@
 
 import { Fragment } from "react";
 import { styled } from "../../stitches.config";
-import { ActionButton } from "./ui/primitives";
+import { ActionButton, focusRing } from "./ui/primitives";
 
 /* ==================================================
  * Content
  * ================================================== */
 
-const FEATURES: ReadonlyArray<readonly [string, string]> = [
-  [
-    "Dual lanes (A/B)",
-    "monthly compound growth with contributions, withdrawals, fees, and inflation adjustment. Enable Advanced to unlock contributions, withdrawals, Investment B, and the tool toggles.",
-  ],
-  [
-    "Partial years",
-    "horizon, contribution stop year, and withdrawal start year accept fractional values such as 10.5, resolved to whole months.",
-  ],
-  ["Rollover", "roll Investment A's ending balance into B at A's finish year."],
-  [
-    "Target value",
-    "mark a goal for the ending balance: a dashed line on the chart, and the info panel reports the first year the plan reaches it. In Advanced mode with fixed withdrawals the app also solves the monthly withdrawal that lands on the goal. It never moves the return, the contribution or any other input.",
-  ],
-  [
-    "Dynamic Withdrawal",
-    "withdraw a percentage of the balance, re-evaluated each withdrawal year and clamped between a floor and a ceiling; the same policy is applied in Monte Carlo.",
-  ],
-  [
-    "Taxes",
-    "one flat effective rate on every dollar drawn. With it on, the withdrawal figures are what you get to spend and the plan sells spending ÷ (1 − rate) to deliver it; the info panel prints both figures.",
-  ],
-  [
-    "Indexed Spending",
-    "the fixed monthly withdrawal becomes a today's-dollars figure that rises with inflation, instead of a flat nominal amount whose purchasing power quietly falls every year.",
-  ],
-  [
-    "SEPP Limit",
-    "for withdrawals that begin before 59½, compares the first one with the most the IRS's equal-payment rule (a SEPP) could allow and names whatever in the plan would break it. You type your age and the interest rate; nothing is looked up, and the PDF report leaves the age out. An estimate, not tax advice.",
-  ],
-  [
-    "Early Access",
-    "draws on an account before its withdrawals begin, first from Roth contributions and then from yearly conversions once each has aged five years. The info panel says when the reachable money first falls short.",
-  ],
-  [
-    "Monte Carlo",
-    "P10–P90 percentile bands from randomized annual returns, in combined, individual, or rollover modes. Like every tool toggle it runs in Advanced mode only, so turning Advanced off stops the simulation as well as hiding it. The percentile rows describe the summed portfolio and the depletion rows describe the individual accounts — each row says which.",
-  ],
-  [
-    "Return model",
-    "Clustered (the default) or Independent. Both hold the average return and the volatility exactly as set, at every horizon; what changes is when the bad years arrive and how deep the worst of them go. Clustered switches between a calm and a crisis market that each tend to persist, so bad years come in runs the way 1973–74, 2000–02 and 2008–09 did — which is what actually empties a portfolio being drawn down.",
-  ],
-  [
-    "Portfolio capital preservation",
-    "required share prices per holding to keep pace with the projection, with live quotes via a configurable stock API.",
-  ],
-  [
-    "FIRE, Budget, Scenarios, PDF",
-    "FIRE number and years to FIRE, a monthly budget by category that feeds FIRE, named snapshots for side-by-side comparison, and a downloadable PDF report.",
-  ],
-  [
-    "Themes",
-    "the theme switcher applies the selected palette across the app and persists it when local storage is enabled.",
-  ],
+/**
+ * What the app does, grouped by when a reader would want it, one sentence
+ * each. The detail lives on the switch itself: every one in the calculator
+ * has an info button, and a second copy here only drifted from it.
+ */
+const FEATURES: ReadonlyArray<{
+  title: string;
+  items: ReadonlyArray<readonly [name: string, text: string]>;
+}> = [
+  {
+    title: "Build the plan",
+    items: [
+      [
+        "Two investments",
+        "monthly compounding for A and B, each with its own return, length, contributions, withdrawals and fees.",
+      ],
+      [
+        "Target value",
+        "mark a goal and see the first year the plan reaches it. With fixed withdrawals, the app also works out the monthly amount that lands on it.",
+      ],
+      ["Rollover", "move A's ending balance into B in the year A finishes."],
+      [
+        "Partial years",
+        "every year field takes values such as 10.5, counted in whole months.",
+      ],
+    ],
+  },
+  {
+    title: "Take money out",
+    items: [
+      [
+        "Dynamic Withdrawal",
+        "draw a percentage of the balance, reset each year and held between a floor and a ceiling.",
+      ],
+      [
+        "Taxes",
+        "one flat rate on what you draw. Your figures are what you spend; the plan sells enough to cover both.",
+      ],
+      [
+        "Indexed Spending",
+        "raise a fixed withdrawal with inflation, so it keeps buying the same.",
+      ],
+      [
+        "SEPP Limit",
+        "check withdrawals before 59½ against the most the IRS's equal-payment rule could allow. An estimate, not tax advice.",
+      ],
+      [
+        "Early Access",
+        "draw first on Roth contributions, then on conversions five years after each one.",
+      ],
+    ],
+  },
+  {
+    title: "Test it",
+    items: [
+      [
+        "Monte Carlo",
+        "two thousand random markets instead of one straight line, with each account's chance of running out.",
+      ],
+      [
+        "Return model",
+        "let bad years arrive in runs, as in 1973–74, 2000–02 and 2008–09, or make every year independent.",
+      ],
+      [
+        "What the line leaves out",
+        "once a plan takes money out, notes above the chart say what its line does not show.",
+      ],
+    ],
+  },
+  {
+    title: "Use the result",
+    items: [
+      [
+        "FIRE and Budget",
+        "the balance that would carry your expenses, and the age the plan reaches it.",
+      ],
+      [
+        "Portfolio",
+        "the share price each holding must reach for the plan to hold, with live quotes from a provider you choose.",
+      ],
+      [
+        "Scenarios",
+        "save the whole plan under a name and switch between versions.",
+      ],
+      [
+        "PDF report",
+        "the assumptions and results in a file you can share. Your age is never in it.",
+      ],
+      ["Themes", "fourteen palettes, light and dark."],
+    ],
+  },
 ];
 
 const STEPS: ReadonlyArray<string> = [
-  "Start with Investment A: current amount, expected annual return, and time horizon. Year fields accept partial years such as 10.5.",
-  "Enable Advanced to unlock monthly contributions, contribution stop year, withdrawals, withdrawal start year, the tool toggles, and the Investment B comparison lane.",
-  "Use Target Value to mark a goal for the ending balance: it draws a dashed line on the chart and the info panel reports the first year the plan reaches it. In Advanced mode with fixed withdrawals it also solves the monthly withdrawal that lands on the goal; it never changes the return, the contribution or any other input.",
-  "Toggle Inflated for inflation-adjusted numbers and Rollover to roll A into B at A's finish year.",
-  "Toggle Portfolio to map the calculated total into a stock allocation model: add symbols, fetch prices, set allocations to 100%, and read the capital preservation schedule.",
-  "Read the notes above the chart: once a plan takes money out, they say what its line leaves out while Monte Carlo or Indexed Spending is off.",
-  "Turn on Monte Carlo to see the range of outcomes rather than one line. Read the depletion rows per account, not as a statement about the summed total: they are different pools.",
+  "Enter Investment A's amount, expected return and number of years.",
+  "Switch on Advanced for contributions, withdrawals, Investment B and the tools. Every switch has an info button that says what it changes.",
+  "Switch on Inflated to see balances in today's dollars.",
+  "If the plan takes money out, read the notes above the chart, then switch on Monte Carlo to see the range around the line.",
 ];
 
 const OUTPUTS: ReadonlyArray<string> = [
-  "Click an ending total to open the year-by-year table with nominal value, inflation-adjusted value, and percent change.",
-  "The projection chart overlays Investment A and B, highlights weak performance, and shows dashed target lines.",
-  "Info panels surface target hit timing, contribution and withdrawal milestones, and preservation timing.",
+  "Click an ending total for the year-by-year table.",
+  "A line turns orange when an investment ends below where it started. A level dashed line is a target.",
+  "Percentile rows describe the total. Chance of Running Out rows describe one account each: they are different pools of money.",
 ];
 
 const SHORTCUTS: ReadonlyArray<readonly [readonly string[], string]> = [
   [["Ctrl", "Shift", "F"], "Open the calculator from any page"],
-  [["Ctrl", "Shift", "S"], "Open or close the stock data modal"],
-  [["Ctrl", "Shift", "H"], "Toggle this help overlay"],
-  [["Enter"], "Submit the ticker list in the stock modal symbol field"],
+  [["Ctrl", "Shift", "S"], "Open or close the share price settings"],
+  [["Ctrl", "Shift", "H"], "Open or close this page as an overlay"],
 ];
 
 /* ==================================================
@@ -113,24 +146,43 @@ const Heading = styled("h2", {
   fontSize: "0.95rem",
   fontWeight: 600,
   color: "$cyan",
-  variants: { level: { page: { fontSize: "1.6rem", color: "$foreground" } } },
+  variants: {
+    level: {
+      page: { fontSize: "1.6rem", color: "$foreground" },
+      group: { fontSize: "0.9rem", color: "$foreground" },
+    },
+  },
 });
 
 const Text = styled("p", {
   margin: 0,
-  color: "$comment",
+  color: "$label",
   fontSize: "0.92rem",
   lineHeight: 1.65,
 });
 
 const Section = styled("section", { display: "grid", gap: "10px" });
 
+/** The feature groups, two abreast where the page is wide enough for it */
+const Groups = styled("div", {
+  display: "grid",
+  gap: "20px 32px",
+  gridTemplateColumns: "1fr",
+  "@media(min-width:760px)": { gridTemplateColumns: "1fr 1fr" },
+});
+
+const FeatureGroup = styled("div", {
+  display: "grid",
+  gap: "8px",
+  alignContent: "start",
+});
+
 const FeatureList = styled("ul", {
   margin: 0,
   padding: "0 0 0 1.2rem",
   display: "grid",
   gap: "8px",
-  color: "$comment",
+  color: "$label",
   fontSize: "0.9rem",
   lineHeight: 1.6,
   "& strong": { color: "$foreground" },
@@ -142,7 +194,7 @@ const ShortcutList = styled("dl", {
   gridTemplateColumns: "auto minmax(0, 1fr)",
   gap: "8px 16px",
   alignItems: "center",
-  color: "$comment",
+  color: "$label",
   fontSize: "0.88rem",
   "& dd": { margin: 0 },
   "& kbd": {
@@ -156,20 +208,28 @@ const ShortcutList = styled("dl", {
   },
 });
 
+/**
+ * The one choice this page offers. Quiet while nothing is stored, which is the
+ * default and the safe state; orange once something is.
+ */
 const StorageBar = styled("div", {
   display: "flex",
   alignItems: "flex-start",
+  justifyContent: "space-between",
   gap: "14px",
   padding: "14px 16px",
   borderRadius: "10px",
-  border: "1px solid $orange",
+  border: "1px solid $comment",
   "& strong": {
     display: "block",
     marginBottom: "4px",
     fontSize: "0.85rem",
-    color: "$orange",
+    color: "$foreground",
   },
   "& p": { fontSize: "0.78rem", lineHeight: 1.5 },
+  variants: {
+    on: { true: { borderColor: "$orange", "& strong": { color: "$orange" } } },
+  },
 });
 
 /**
@@ -187,7 +247,7 @@ const Notice = styled("p", {
   padding: "10px 12px",
   borderRadius: "8px",
   border: "1px solid $orange",
-  color: "$comment",
+  color: "$label",
   fontSize: "0.78rem",
   lineHeight: 1.5,
   "& strong": { color: "$orange", fontWeight: 600 },
@@ -212,6 +272,7 @@ const ToggleSwitch = styled("button", {
     backgroundColor: "$background",
     transition: "left 0.2s",
   },
+  ...focusRing,
   variants: {
     on: {
       true: { backgroundColor: "$orange", "&::after": { left: "21px" } },
@@ -242,10 +303,9 @@ export default function LandingReadme({
           Investment Growth Calculator
         </Heading>
         <Text>
-          A client-side investment planning tool: project two investment lanes
-          over decades, compare them, and stress-test the plan. Everything runs
-          in your browser with no backend and no accounts, and nothing is stored
-          unless you opt in below.
+          Project two investments over decades, compare them, and test whether
+          the plan holds up. It all runs in your browser: no account, no server,
+          and nothing stored unless you say so.
         </Text>
         <div>
           <ActionButton onClick={() => onNavigate("f")}>
@@ -262,14 +322,58 @@ export default function LandingReadme({
       </Section>
 
       <Section>
+        <Heading>Your data</Heading>
+        <StorageBar on={localStorageEnabled}>
+          <div>
+            <strong>
+              {localStorageEnabled
+                ? "Local storage is ON"
+                : "Local storage: off (default)"}
+            </strong>
+            <Text>
+              {localStorageEnabled
+                ? "Everything you enter, your theme and your price server, with any API key in its address, are being saved to this browser. Switch this off to stop and to delete what has been saved."
+                : "No data is stored in this browser, and a reload clears everything. Switch this on to keep your plan here, on this device."}
+            </Text>
+          </div>
+          <ToggleSwitch
+            on={localStorageEnabled}
+            role="switch"
+            aria-checked={localStorageEnabled}
+            aria-label="Local storage"
+            onClick={() => onLocalStorageToggle(!localStorageEnabled)}
+          />
+        </StorageBar>
+        <Text>
+          Nothing you enter is sent anywhere, with one exception you start
+          yourself: fetching share prices sends the ticker symbols and your API
+          key to the price provider you choose.
+        </Text>
+        <Text>
+          Export, in the sidebar, saves everything to a file you keep. It is
+          encrypted unless you turn that off, and an unencrypted file can be
+          read by anyone who has it, API key included.
+        </Text>
+      </Section>
+
+      <Section>
         <Heading>Features</Heading>
-        <FeatureList>
-          {FEATURES.map(([name, text]) => (
-            <li key={name}>
-              <strong>{name}</strong> — {text}
-            </li>
+        <Groups>
+          {FEATURES.map(({ title, items }) => (
+            <FeatureGroup key={title}>
+              <Heading as="h3" level="group">
+                {title}
+              </Heading>
+              <FeatureList>
+                {items.map(([name, text]) => (
+                  <li key={name}>
+                    <strong>{name}</strong>: {text}
+                  </li>
+                ))}
+              </FeatureList>
+            </FeatureGroup>
           ))}
-        </FeatureList>
+        </Groups>
       </Section>
 
       <Section>
@@ -282,7 +386,7 @@ export default function LandingReadme({
       </Section>
 
       <Section>
-        <Heading>Outputs</Heading>
+        <Heading>Reading the results</Heading>
         <FeatureList>
           {OUTPUTS.map((output) => (
             <li key={output}>{output}</li>
@@ -307,38 +411,6 @@ export default function LandingReadme({
             </Fragment>
           ))}
         </ShortcutList>
-      </Section>
-
-      <Section>
-        <Heading>Storage and privacy</Heading>
-        <StorageBar>
-          <div>
-            <strong>
-              {localStorageEnabled
-                ? "Local storage is ON"
-                : "Local storage: off (default)"}
-            </strong>
-            <Text>
-              {localStorageEnabled
-                ? "All tool state (inputs, portfolio, theme, and the stock API URL including any key in it) is being saved to this browser. Disable to stop storing data and clear what has been saved."
-                : "No data is stored in this browser. All session data is lost on page reload. Enable to persist your data locally — data stays on your machine only and is never transmitted."}
-            </Text>
-          </div>
-          <ToggleSwitch
-            on={localStorageEnabled}
-            role="switch"
-            aria-checked={localStorageEnabled}
-            aria-label="Local storage"
-            onClick={() => onLocalStorageToggle(!localStorageEnabled)}
-          />
-        </StorageBar>
-        <Text>
-          Export and Import in the sidebar save and restore the full state as a
-          JSON file, encrypted by default, without storing anything in the
-          browser. An unencrypted export is readable by anyone who opens it and
-          includes the stock API URL, so it carries any API key embedded in that
-          URL — encrypt it, or replace the key, before sharing the file.
-        </Text>
       </Section>
     </Page>
   );
