@@ -9,6 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "dev": "vite",
     "dev:https": "FI_HTTPS=1 vite",
     "build": "tsc -b && vite build",
@@ -46,6 +47,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "playwright-core": "^1.66.1",
     "prettier": "3.9.6",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.48.0",

@@ -1,0 +1,427 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  inject,
+  it,
+} from "vitest";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "playwright-core";
+
+/**
+ * Made-up figures throughout. Every context is a clean profile, so nothing one
+ * test stores can reach the next.
+ */
+const url = inject("appUrl");
+let browser: Browser;
+let context: BrowserContext;
+/** Anything the page should not have done, gathered across a whole test */
+let trouble: string[];
+
+beforeAll(async () => {
+  // The installed Chrome or Chromium; nothing is downloaded for this
+  const executablePath = process.env.FI_CHROME;
+  browser = await chromium.launch(
+    executablePath ? { executablePath } : { channel: "chrome" },
+  );
+});
+afterAll(async () => {
+  await browser?.close();
+});
+afterEach(async () => {
+  await context?.close();
+  expect(trouble).toEqual([]);
+});
+
+const newContext = async (
+  options: Parameters<Browser["newContext"]>[0] = {},
+) => {
+  trouble = [];
+  context = await browser.newContext(options);
+  // The app talks to nobody but its own server and, when asked, a price server
+  context.on("request", (request) => {
+    if (!request.url().startsWith(url) && !/^(blob|data):/.test(request.url()))
+      trouble.push(`contacted ${request.url()}`);
+  });
+  return context;
+};
+
+const open = async (path = "?p=f"): Promise<Page> => {
+  const page = await context.newPage();
+  page.on("pageerror", (error) => trouble.push(String(error)));
+  page.on("console", (message) => {
+    if (/Content Security Policy/i.test(message.text()))
+      trouble.push(message.text());
+  });
+  await page.goto(url + path);
+  await page.getByRole("heading", { level: 1 }).waitFor({ state: "attached" });
+  return page;
+};
+
+const turnOn = async (page: Page, ...labels: string[]) => {
+  for (const label of labels)
+    await page.getByRole("switch", { name: `${label}:`, exact: true }).click();
+};
+const box = (page: Page, name: string) =>
+  page.getByLabel(name, { exact: true });
+const enter = async (page: Page, name: string, value: string) => {
+  await box(page, name).fill(value);
+  await box(page, name).press("Enter");
+};
+/** The value of an info-panel row */
+const row = (page: Page, label: string) =>
+  page.locator(`span:text-is("${label}:") + span`);
+
+const TOOLS = [
+  "Rollover",
+  "Fees",
+  "Portfolio",
+  "Monte Carlo",
+  "FIRE",
+  "Scenarios",
+  "Budget",
+  "Taxes",
+  "Indexed Spending",
+  "SEPP Limit",
+  "Early Access",
+];
+
+/** A plan file with a little of everything in it */
+const planFile = (apiUrl?: string) => ({
+  name: "plan.json",
+  mimeType: "application/json",
+  buffer: Buffer.from(
+    JSON.stringify({
+      theme: "nord",
+      sliders: { withdrawalStartYearA: 10, monthlyWithdrawalA: 900 },
+      inputs: { currentAmountA: "100000" },
+      toggles: {
+        advanced: true,
+        rollover: false,
+        showInflation: false,
+        portfolio: true,
+      },
+      stock: {
+        ...(apiUrl === undefined ? {} : { apiUrl }),
+        holdings: [
+          {
+            symbol: "AAA",
+            allocationPct: 60,
+            currentPrice: 100,
+            startPrice: 90,
+          },
+          { symbol: "BBB", allocationPct: 40, currentPrice: 55 },
+        ],
+      },
+      budgetItems: [
+        { id: "a", name: "Rent", amount: 1200, category: "Housing" },
+      ],
+    }),
+  ),
+});
+const chooseFile = (page: Page, apiUrl?: string) =>
+  page.locator('input[type="file"]').setInputFiles(planFile(apiUrl));
+
+describe("storage", () => {
+  const stored = (page: Page) =>
+    page.evaluate(async () => ({
+      local: Object.keys(localStorage).sort(),
+      session: Object.keys(sessionStorage),
+      cookies: document.cookie,
+      databases: (await indexedDB.databases()).length,
+    }));
+  const nothing = { local: [], session: [], cookies: "", databases: 0 };
+
+  it("keeps nothing until it is told to, and nothing once it is told not to", async () => {
+    await newContext();
+    const page = await open("");
+    await page.getByRole("button", { name: "Open calculator" }).click();
+    await turnOn(page, "Advanced", ...TOOLS);
+    await page.waitForTimeout(500);
+    expect(await stored(page)).toEqual(nothing);
+
+    await page.keyboard.press("Control+Shift+H");
+    const consent = page.getByRole("switch", { name: "Local storage" });
+    await consent.click();
+    await expect
+      .poll(async () => (await stored(page)).local)
+      .toEqual(["th4_app_state", "th4_localstorage_enabled"]);
+    await consent.click();
+    await page.waitForTimeout(500);
+    expect(await stored(page)).toEqual(nothing);
+
+    // Back in again with nothing changed in between: it has to save afresh
+    await consent.click();
+    await expect
+      .poll(async () => (await stored(page)).local)
+      .toContain("th4_app_state");
+  });
+
+  it("does not let an older tab erase what a newer one saved", async () => {
+    await newContext();
+    const older = await open("");
+    await older.getByRole("switch", { name: "Local storage" }).click();
+    await older.waitForTimeout(400);
+
+    const newer = await open();
+    await turnOn(newer, "Advanced", "Scenarios");
+    await newer.getByPlaceholder("Scenario name…").fill("Keep me");
+    await newer.getByRole("button", { name: "Save", exact: true }).click();
+
+    const scenarios = () =>
+      older.evaluate(
+        () =>
+          (
+            JSON.parse(localStorage.getItem("th4_app_state") ?? "{}") as {
+              scenarios?: { name: string }[];
+            }
+          ).scenarios?.map((s) => s.name) ?? [],
+      );
+    await expect.poll(scenarios).toEqual(["Keep me"]);
+    await older.getByRole("button", { name: "Open calculator" }).click();
+    await older.waitForTimeout(700);
+    expect(await scenarios()).toEqual(["Keep me"]);
+    // and the older tab has it on screen, not just on disk
+    await expect.poll(() => older.getByText("Keep me").count()).toBe(1);
+  });
+});
+
+describe("entering amounts", () => {
+  it("reads a pasted amount whatever is written around it", async () => {
+    await newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+    const page = await open();
+    const amount = box(page, "Investment A Current Amount");
+    for (const [pasted, shown] of [
+      ["$250,000.00", "$250,000"],
+      ["USD 1,250,000.00", "$1,250,000"],
+      ["1,000,000,000", "$1,000,000,000"],
+      ["99999999999999", "$999,999,999,999"],
+    ]) {
+      await page.evaluate(
+        (text) => navigator.clipboard.writeText(text),
+        pasted,
+      );
+      await amount.click();
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Control+V");
+      await page.keyboard.press("Tab");
+      expect(await amount.inputValue(), pasted).toBe(shown);
+    }
+  });
+
+  it("replaces an amount reached with the Tab key, as any box does", async () => {
+    await newContext();
+    const page = await open();
+    const amount = box(page, "Investment A Current Amount");
+    await page.keyboard.press("Tab");
+    expect(await amount.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await page.keyboard.type("77000");
+    await page.keyboard.press("Tab");
+    expect(await amount.inputValue()).toBe("$77,000");
+  });
+
+  it("takes a contribution larger than the slider's usual span", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced");
+    await enter(page, "Investment A Monthly Contribution", "8000");
+    expect(
+      await box(page, "Investment A Monthly Contribution").inputValue(),
+    ).toBe("8000");
+  });
+
+  it("lets contributions follow Years again once the stop year is put back", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced");
+    const stop = "Investment A Contribution Stop Year";
+    await enter(page, stop, "20");
+    await enter(page, stop, "30");
+    await enter(page, "Investment A Years", "40");
+    expect(await box(page, stop).inputValue()).toBe("40");
+  });
+
+  it("feeds FIRE from a budget built before FIRE was opened", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Budget");
+    await box(page, "Monthly amount").fill("5000");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await turnOn(page, "FIRE");
+    expect(await box(page, "Annual Expenses").inputValue()).toBe("60000");
+  });
+});
+
+describe("replacing a plan", () => {
+  it("says what an import replaces, and applies it only on a yes", async () => {
+    await newContext();
+    const page = await open();
+    const amount = box(page, "Investment A Current Amount");
+    await chooseFile(page);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Replace your plan?").waitFor();
+    await dialog.getByText("everything you have entered.").waitFor();
+    // The file names no price server, so there is nothing to warn about
+    expect(await dialog.getByText("share prices come from").count()).toBe(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(await amount.inputValue()).toBe("$10,000");
+
+    await chooseFile(page, "https://prices.example/{symbol}");
+    await dialog.getByText("prices.example").waitFor();
+    await dialog.getByRole("button", { name: "Replace" }).click();
+    expect(await amount.inputValue()).toBe("$100,000");
+    await page
+      .getByText("Fetching sends these ticker symbols to prices.example.")
+      .waitFor();
+  });
+
+  it("can take back a loaded and a deleted scenario", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Scenarios");
+    await page.getByPlaceholder("Scenario name…").fill("First");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const amount = box(page, "Investment A Current Amount");
+    await enter(page, "Investment A Current Amount", "77000");
+
+    await page.getByRole("button", { name: "Load", exact: true }).click();
+    expect(await amount.inputValue()).toBe("$10,000");
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await amount.inputValue()).toBe("$77,000");
+
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByText("No saved scenarios yet").waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("button", { name: "Load", exact: true }).waitFor();
+  });
+});
+
+describe("the simulation", () => {
+  it("answers from its worker, under the live site's security policy", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced");
+    await enter(page, "Investment A Monthly Withdrawal", "60");
+    await turnOn(page, "Monte Carlo");
+    await row(page, "(A+B) Median Outcome").waitFor();
+    expect(page.workers()).toHaveLength(1);
+    const first = await row(page, "(A+B) Median Outcome").textContent();
+
+    // The last of a burst is the one that counts
+    for (const gain of ["11", "12", "13"])
+      await enter(page, "Investment A Return (%)", gain);
+    await expect
+      .poll(() => row(page, "(A+B) Median Outcome").textContent())
+      .not.toBe(first);
+    await page.getByRole("button", { name: "Export PDF" }).isEnabled();
+  });
+
+  it("still answers where a worker cannot be had", async () => {
+    await newContext();
+    await context.route(/monte-carlo\.worker/, (route) => route.abort());
+    const page = await open();
+    await turnOn(page, "Advanced", "Monte Carlo");
+    await row(page, "(A+B) Median Outcome").waitFor();
+  });
+
+  it("exports a report whose figures are finished", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Monte Carlo");
+    await row(page, "(A+B) Median Outcome").waitFor();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export PDF" }).click();
+    expect((await download).suggestedFilename()).toMatch(
+      /^investment-report-\d{4}-\d{2}-\d{2}\.pdf$/,
+    );
+  });
+});
+
+describe("what fits and what shows", () => {
+  for (const width of [360, 320]) {
+    it(`fits every tool on a ${width}px phone`, async () => {
+      await newContext({
+        viewport: { width, height: 780 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      const page = await open();
+      await chooseFile(page);
+      await page.getByRole("button", { name: "Replace" }).click();
+      await turnOn(page, ...TOOLS.filter((tool) => tool !== "Portfolio"));
+      // Rollover is among them, so the simulated pool goes by that name
+      await row(page, "(Portfolio) Median Outcome").waitFor();
+      const past = await page.evaluate(() => {
+        const frame = document.querySelector("main")!.parentElement!;
+        return frame.scrollWidth - frame.clientWidth;
+      });
+      expect(past).toBe(0);
+    });
+  }
+
+  it("shows the keyboard where it is, on every kind of control", async () => {
+    await newContext();
+    const page = await open();
+    await chooseFile(page);
+    await page.getByRole("button", { name: "Replace" }).click();
+    await turnOn(page, ...TOOLS.filter((tool) => tool !== "Portfolio"));
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      const still = document.createElement("style");
+      still.textContent = "*{transition:none!important}";
+      document.head.append(still);
+    });
+    const hidden = new Set<string>();
+    const met = new Set<string>();
+    for (let i = 0; i < 120; i++) {
+      await page.keyboard.press("Tab");
+      const control = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement) || el === document.body) return null;
+        const look = () => {
+          const { outlineStyle, outlineWidth, boxShadow, borderColor } =
+            getComputedStyle(el);
+          return [
+            outlineStyle === "none" ? "0px" : outlineWidth,
+            boxShadow,
+            borderColor,
+          ].join();
+        };
+        const focused = look();
+        el.blur();
+        const resting = look();
+        el.focus({ focusVisible: true } as FocusOptions);
+        return {
+          kind: el.getAttribute("role") ?? el.tagName.toLowerCase(),
+          name: el.getAttribute("aria-label") ?? el.textContent.trim(),
+          shows: focused !== resting,
+        };
+      });
+      if (!control) continue;
+      met.add(control.kind);
+      if (!control.shows) hidden.add(`${control.kind} ${control.name}`);
+    }
+    expect([...hidden]).toEqual([]);
+    expect([...met]).toEqual(
+      expect.arrayContaining(["switch", "button", "slider", "input"]),
+    );
+  });
+
+  it("names both investments on screen, not only to a screen reader", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced");
+    for (const name of ["Investment A", "Investment B"]) {
+      await page.getByRole("heading", { name, exact: true }).waitFor();
+      await page.getByText(`${name} after 30 years`).waitFor();
+    }
+  });
+});
