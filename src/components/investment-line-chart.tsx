@@ -2,7 +2,7 @@
  * Investment Line Chart Component
  * ================================================== */
 
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -185,8 +185,11 @@ interface InvestmentLineChartProps {
 /**
  * Line chart component for visualizing investment growth over time
  * Supports dual investment tracking with performance-based color coding
+ *
+ * Memoized because it is by far the most expensive thing on the page to draw,
+ * and the page around it renders on every step of a slider drag.
  */
-export function InvestmentLineChart({
+export const InvestmentLineChart = memo(function InvestmentLineChart({
   growthMatrixA,
   growthMatrixB,
   today,
@@ -391,4 +394,4 @@ export function InvestmentLineChart({
       </ResponsiveContainer>
     </ChartContainer>
   );
-}
+});

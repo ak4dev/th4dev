@@ -17,6 +17,7 @@
  * would can still be typed. See withdrawalSlider.
  * ================================================== */
 
+import { memo } from "react";
 import {
   MAX_ANNUAL_CONVERSION,
   MAX_ANNUAL_CONVERSION_LIMIT,
@@ -56,7 +57,7 @@ interface LanePanelProps extends LaneContext {
   onTarget: (target: number) => void;
 }
 
-export default function LanePanel({
+function LanePanel({
   lane,
   sliders,
   inputs,
@@ -316,3 +317,6 @@ export default function LanePanel({
     </PanelContainer>
   );
 }
+
+/** Memoized: the chart is drawn in a pass of its own, which changes nothing here */
+export default memo(LanePanel);

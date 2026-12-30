@@ -106,6 +106,13 @@ export const CautionNote = styled("p", {
   color: "$foreground",
 });
 
+/** Controls that belong together, one under the other */
+export const ToggleSection = styled("div", {
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+});
+
 /** The caption a control or a panel explains itself with */
 export const HelperText = styled("p", {
   margin: 0,
