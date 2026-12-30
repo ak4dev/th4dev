@@ -104,6 +104,8 @@ export default function PortfolioProjectionChart({
           <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} />
           <XAxis
             dataKey="date"
+            // Room for the axis title below the years, not on the last one
+            height={44}
             tick={{ fontSize: 12, fill: fg }}
             label={{ value: "Year", position: "insideBottomRight", fill: fg }}
           />

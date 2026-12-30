@@ -9,13 +9,13 @@ import { type DeploymentTarget } from "../lib/config";
  * The exact Content-Security-Policy the distribution must serve. Spelled out
  * here rather than imported so a change to the stack has to be made twice,
  * deliberately: `style-src 'unsafe-inline'` is load-bearing for Radix's
- * scroll lock and html2canvas, and `connect-src https:` for the
- * user-configurable stock API endpoint.
+ * scroll lock, and `connect-src https:` for the user-configurable stock API
+ * endpoint.
  */
 const EXPECTED_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data: blob:; font-src 'self'; connect-src https:; " +
-  "frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; " +
+  "img-src 'self' data:; font-src 'self'; connect-src https:; " +
+  "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; " +
   "frame-ancestors 'none'";
 
 const EXPECTED_PERMISSIONS_POLICY =
@@ -228,16 +228,13 @@ describe("StaticSiteStack", () => {
 
   test("Content-Security-Policy keeps the sources the app needs", () => {
     const csp = contentSecurityPolicy(template);
-    // Radix's scroll lock (react-style-singleton) and html2canvas's document
-    // clone both write inline styles
+    // Radix's scroll lock (react-style-singleton) writes an inline style
     expect(csp).toContain("style-src 'self' 'unsafe-inline'");
     // the stock quote endpoint is user-configurable
     expect(csp).toContain("connect-src https:");
-    // html2canvas rasterises the chart through a data: URL image, jsPDF
-    // hands the file over as a blob
-    expect(csp).toContain("img-src 'self' data: blob:");
-    // html2canvas clones the document into a hidden about:blank iframe
-    expect(csp).toContain("frame-src 'self'");
+    // the PDF report loads its chart through a data: URL
+    expect(csp).toContain("img-src 'self' data:;");
+    expect(csp).toContain("frame-src 'none'");
     // no inline scripts in the built index.html, and nothing to embed
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("object-src 'none'");

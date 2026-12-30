@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
+import { chartImage, paintedBackground } from "../chart-image";
 import { generatePdfReport } from "../pdf-export";
 import { dynamicWithdrawalAssumptions } from "../pdf-report-data";
 
@@ -24,7 +24,11 @@ vi.mock("jspdf", () => ({
     return doc;
   }),
 }));
-vi.mock("html2canvas", () => ({ default: vi.fn() }));
+// The drawing itself needs a browser, and is checked in one (browser-tests/)
+vi.mock("../chart-image", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  chartImage: vi.fn(),
+}));
 
 const A4_BOTTOM_MARGIN_Y = 297 - 20;
 
@@ -182,22 +186,26 @@ describe("generatePdfReport", () => {
 
   it("skips the chart when no element is given", async () => {
     await generatePdfReport(report());
-    expect(html2canvas).not.toHaveBeenCalled();
+    expect(chartImage).not.toHaveBeenCalled();
     expect(doc.addImage).not.toHaveBeenCalled();
   });
 
-  it("rasterises the chart on its nearest painted ancestor background", async () => {
+  it("finds what the chart is drawn on, through a transparent wrapper", () => {
+    expect(paintedBackground(fakeChart("rgb(229, 229, 229)"))).toBe(
+      "rgb(229, 229, 229)",
+    );
+    expect(paintedBackground(fakeChart("transparent"))).toBeNull();
+  });
+
+  it("prints the chart across the page, in its own proportions", async () => {
     const chartElement = fakeChart("rgb(229, 229, 229)");
-    vi.mocked(html2canvas).mockResolvedValue(
+    vi.mocked(chartImage).mockResolvedValue(
       fakeCanvas as unknown as HTMLCanvasElement,
     );
 
     await generatePdfReport(report({ chartElement }));
 
-    expect(html2canvas).toHaveBeenCalledWith(chartElement, {
-      backgroundColor: "rgb(229, 229, 229)",
-      scale: 2,
-    });
+    expect(chartImage).toHaveBeenCalledWith(chartElement);
     expect(doc.addImage).toHaveBeenCalledWith(
       "data:image/png;base64,chart",
       "PNG",
@@ -210,7 +218,7 @@ describe("generatePdfReport", () => {
 
   it("starts a new page when the chart would overflow", async () => {
     const chartElement = fakeChart("rgb(40, 42, 54)");
-    vi.mocked(html2canvas).mockResolvedValue(
+    vi.mocked(chartImage).mockResolvedValue(
       fakeCanvas as unknown as HTMLCanvasElement,
     );
 
@@ -225,7 +233,7 @@ describe("generatePdfReport", () => {
 
   it("still saves the report when chart capture fails", async () => {
     const chartElement = fakeChart("rgb(40, 42, 54)");
-    vi.mocked(html2canvas).mockRejectedValue(new Error("canvas unavailable"));
+    vi.mocked(chartImage).mockRejectedValue(new Error("canvas unavailable"));
 
     await generatePdfReport(report({ chartElement }));
 
@@ -256,9 +264,9 @@ const sourceFile = (base: string): string => {
  *
  * The point of the split is a fact about the module graph, not about one
  * function's output: nothing the hub imports on every render may lead to the
- * PDF renderer, or the ~584 kB of jspdf and html2canvas is back in the entry
- * chunk for every visitor. Only the source text can say that here, because
- * both packages are mocked in this file.
+ * PDF renderer, or the ~400 kB of jspdf is back in the entry chunk for every
+ * visitor. Only the source text can say that here, because the package is
+ * mocked in this file.
  */
 const packagesReachedFrom = (entry: string): Set<string> => {
   const packages = new Set<string>();
@@ -287,9 +295,7 @@ describe("pdf-report-data", () => {
 
     // The positive half proves the scan can see a renderer import at all
     expect(renderer).toContain("jspdf");
-    expect(renderer).toContain("html2canvas");
     expect(data).not.toContain("jspdf");
-    expect(data).not.toContain("html2canvas");
   });
 
   it("is compressed, or the chart alone is over 4 MB of raw pixels", async () => {

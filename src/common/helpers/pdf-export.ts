@@ -7,8 +7,8 @@
  * ================================================== */
 
 import { jsPDF } from "jspdf";
-import html2canvas from "html2canvas";
 import { format } from "date-fns/format";
+import { chartImage } from "./chart-image";
 import type { PdfKeyValue } from "./pdf-report-data";
 
 /* ---------- Types ---------- */
@@ -93,24 +93,6 @@ function addKeyValueSection(
   return y + SECTION_GAP;
 }
 
-/**
- * Background the chart is actually drawn on. The captured Recharts wrapper is
- * transparent, so walk up to the nearest painted ancestor (the themed chart
- * container) instead of assuming a particular theme.
- */
-function getChartBackground(element: HTMLElement): string | null {
-  if (typeof getComputedStyle !== "function") return null;
-  for (
-    let node: HTMLElement | null = element;
-    node;
-    node = node.parentElement
-  ) {
-    const bg = getComputedStyle(node).backgroundColor;
-    if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") return bg;
-  }
-  return null;
-}
-
 /* ---------- Main Export ---------- */
 
 export async function generatePdfReport(data: PdfReportData): Promise<void> {
@@ -143,10 +125,7 @@ export async function generatePdfReport(data: PdfReportData): Promise<void> {
   // Chart image
   if (data.chartElement) {
     try {
-      const canvas = await html2canvas(data.chartElement, {
-        backgroundColor: getChartBackground(data.chartElement),
-        scale: 2,
-      });
+      const canvas = await chartImage(data.chartElement);
       const chartWidth = PAGE_WIDTH - PAGE_MARGIN * 2;
       const chartHeight = chartWidth * (canvas.height / canvas.width);
 

@@ -17,24 +17,22 @@ import { STACK_REGION, type DeploymentTarget } from "./config";
  * `script-src 'self'` is enough. Two directives are deliberately loose:
  *
  *  - `style-src` keeps `'unsafe-inline'`: Radix's scroll lock
- *    (react-style-singleton) and html2canvas's document clone both write
- *    inline styles, so dropping it would break every dialog, popover and
- *    dropdown menu as well as the PDF chart image.
+ *    (react-style-singleton) writes an inline style, so dropping it would
+ *    break every dialog, popover and dropdown menu.
  *  - `connect-src https:` allows any HTTPS origin because the stock quote
  *    endpoint is user-configurable and is the app's only network call.
  *
- * `img-src` needs `data:`/`blob:` for the html2canvas + jsPDF export, and
- * `frame-src 'self'` for the hidden about:blank iframe html2canvas clones
- * the document into.
+ * `img-src` needs `data:` for the PDF report, whose chart is loaded as an
+ * image on its way in. Nothing is ever framed.
  */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data:",
   "font-src 'self'",
   "connect-src https:",
-  "frame-src 'self'",
+  "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

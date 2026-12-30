@@ -42,6 +42,12 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      /*
+       * jsPDF loads these three on demand, to print HTML and SVG, which the
+       * report never asks it to. Left out, so that 380 kB nobody ever runs is
+       * neither shipped nor on the list when one of them has a flaw.
+       */
+      external: ["html2canvas", "canvg", "dompurify"],
       output: {
         /*
          * Vendor chunking, for cache retention rather than for a smaller

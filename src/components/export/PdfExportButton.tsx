@@ -55,9 +55,8 @@ const Button = styled("button", {
 /**
  * Fetches the PDF renderer on demand.
  *
- * jspdf and html2canvas are ~584 kB that only this button ever needs, so they
- * are a lazy chunk rather than part of the entry bundle every visitor pays
- * for. That chunk can fail to arrive - the user is offline, or the hashed
+ * jspdf is ~400 kB that only this button ever needs, so it is a lazy chunk
+ * rather than part of the entry bundle every visitor pays for. That chunk can fail to arrive - the user is offline, or the hashed
  * asset 404s - and the message a module loader throws for that names a URL,
  * which is not something a user can act on. So it is restated as advice and
  * reported through the same ErrorText as any other export failure.

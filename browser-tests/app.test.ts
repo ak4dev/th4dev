@@ -497,6 +497,18 @@ describe("the simulation", () => {
     expect(report.suggestedFilename()).toMatch(
       /^investment-report-\d{4}-\d{2}-\d{2}\.pdf$/,
     );
+
+    // The chart is in it, at twice its size on screen, and is not a blank: an
+    // empty picture of that size packs down to under 3 kB
+    const chart = await page.locator(".recharts-wrapper").boundingBox();
+    const pdf = await readFile(await report.path(), "latin1");
+    const image = pdf
+      .split("endobj")
+      .find((object) => object.includes("/Subtype /Image"));
+    const entry = (name: string) =>
+      Number(image?.match(new RegExp(`/${name} (\\d+)`))?.[1]);
+    expect(entry("Width")).toBe(Math.round((chart?.width ?? 0) * 2));
+    expect(entry("Length")).toBeGreaterThan(10_000);
   });
 });
 
