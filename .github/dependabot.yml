@@ -1,11 +1,19 @@
 # One pull request a month for each of these at most, with everything in it.
 # Security fixes come separately, when there is one to be had.
+#
+# Major versions of npm packages are left out. Each is a change to plan rather
+# than one to find in a bundle, where the routine updates would wait until every
+# one of them works. `npm outdated` lists them. This holds back version updates
+# only, never a security fix.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       app:
         patterns: ["*"]
@@ -13,6 +21,9 @@ updates:
     directory: /infra
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       infra:
         patterns: ["*"]
