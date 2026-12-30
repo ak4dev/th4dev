@@ -191,6 +191,13 @@ early retirement. Shows the 5-year seasoning pipeline, annual tax
 impact, and break-even point where conversions save money vs staying
 traditional.
 
+Partly built: the Early Access tool draws on Roth contributions and
+seasoned conversions inside the main plan, at the flat Withdrawal Tax
+rate. Its ledger (`src/common/helpers/early-access.ts`) already holds
+the 5-year rule, so build on it rather than writing a second one. What
+is left is the bracket-based tax, the pipeline table and the break-even
+comparison.
+
 ### Commit Scope
 
 `feat(fire): roth conversion ladder with 5-year seasoning pipeline`

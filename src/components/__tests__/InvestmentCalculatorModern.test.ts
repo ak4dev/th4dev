@@ -784,6 +784,85 @@ describe("golden plans render exact figures", () => {
   }
 });
 
+/** Every info row on screen, which is also the PDF's Key Metrics list */
+const infoRows = (html: string): Record<string, string | undefined> =>
+  Object.fromEntries(
+    infoLabels(html).map((label) => [label, infoValue(html, label)]),
+  );
+
+describe("the plan says what its line leaves out", () => {
+  const spending = { monthlyWithdrawalA: 500, yearsOfGrowthA: 20 };
+
+  it("prints the caveats above the chart until both tools are on", () => {
+    const html = render({ toggles: { advanced: true }, sliders: spending });
+    const note = html.indexOf("What this projection leaves out");
+    expect(note).toBeGreaterThan(-1);
+    expect(note).toBeLessThan(html.indexOf("Investment Growth Projection"));
+    expect(
+      render({
+        toggles: { advanced: true, monteCarlo: true, spendingKeepsPace: true },
+        sliders: spending,
+      }),
+    ).not.toContain("What this projection leaves out");
+  });
+});
+
+describe("SEPP Limit", () => {
+  const html = render({
+    toggles: { advanced: true, sepp: true },
+    inputs: { currentAmountA: "300000" },
+    sliders: {
+      monthlyWithdrawalA: 3000,
+      yearsOfGrowthA: 20,
+      fireCurrentAge: 47,
+    },
+  });
+
+  it("shows the limit, the balance it would take and the years to run", () => {
+    // Worked out from the notice's method outside this codebase: 6.1115% of
+    // the balance a year at 47 and 5%, or $1,527.88 a month
+    expect(html).toContain("could pay at most about $1,527");
+    expect(html).toContain("at 5% interest");
+    expect(html).toContain("stay level for about 12.5 years, until you reach");
+    expect(html).toContain("Investment B needs no SEPP");
+  });
+
+  it("gives the exported rows the verdict and none of the figures", () => {
+    // These rows ARE the PDF's Key Metrics. A limit beside a balance and a
+    // rate can be solved for the age, so the report gets neither
+    const rows = infoRows(html);
+    expect(rows["(A) SEPP Check"]).toBe("Above the estimated limit");
+    expect(rows["(B) SEPP Check"]).toBeUndefined();
+    expect(Object.values(rows).join(" ")).not.toMatch(/1,527|12\.5|\b47\b/);
+  });
+});
+
+describe("Early Access", () => {
+  const early = (sliders: Record<string, number>) =>
+    render({
+      toggles: { advanced: true, earlyAccess: true },
+      inputs: { currentAmountB: "200000" },
+      sliders: { yearsOfGrowthB: 30, ...sliders },
+    });
+
+  it("reports what it paid and when it first could not", () => {
+    const rows = infoRows(
+      early({ withdrawalStartYearB: 10, earlyDrawB: 500, rothBasisB: 12000 }),
+    );
+    expect(rows["(B) Early Draws"]).toBe("$500/mo drawn nominal");
+    expect(rows["(B) Early Draws Fall Short"]).toMatch(/^From .*plan line/);
+    // Taking money out early is taking money out: it can run dry
+    expect(rows["(B) Runs Out"]).toBe("Not within horizon (plan line)");
+    expect(rows["(A) Early Draws"]).toBeUndefined();
+  });
+
+  it("explains itself instead of showing controls that cannot do anything", () => {
+    const html = early({ withdrawalStartYearB: 0, earlyDrawB: 500 });
+    expect(html).toContain("so there are none to cover");
+    expect(inputValue(html, "Investment B Early Draw")).toBeUndefined();
+  });
+});
+
 describe("every switch says what it does", () => {
   /**
    * A toggle's name is not its meaning. "Indexed Spending" reads as a display
@@ -812,6 +891,8 @@ describe("every switch says what it does", () => {
       "Dynamic Withdrawal",
       "Taxes",
       "Indexed Spending",
+      "SEPP Limit",
+      "Early Access",
       "Return model",
       "Monte Carlo mode",
     ]);

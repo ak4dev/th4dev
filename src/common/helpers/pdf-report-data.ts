@@ -18,6 +18,7 @@ import type {
   TogglesState,
 } from "../types/types";
 import {
+  DEFAULT_SEPP_RATE,
   DEFAULT_VOLATILITY,
   MONTHS_PER_YEAR,
   PERCENTAGE_DIVISOR,
@@ -272,6 +273,22 @@ export function planAssumptions(
             // "Runs Out" and "Chance of Running Out" - are already on the page.
             ...initialWithdrawalRateRow(l),
           ]),
+      ...(p.earlyAccess
+        ? [
+            {
+              label: `Early Draw (${id})`,
+              value: `${formatCurrency(p.earlyAccess.monthlyDraw)}/mo from year ${p.earlyAccess.startYear} to year ${p.withdrawalStartYear}`,
+            },
+            {
+              label: `Roth Contributions (${id})`,
+              value: formatCurrency(p.earlyAccess.rothBasis),
+            },
+            {
+              label: `Yearly Conversion (${id})`,
+              value: `${formatCurrency(p.earlyAccess.annualConversion)}, drawn after five years`,
+            },
+          ]
+        : []),
       ...(on("fees")
         ? [{ label: `Annual Fee (${id})`, value: `${p.annualFeePct ?? 0}%` }]
         : []),
@@ -320,6 +337,16 @@ export function planAssumptions(
             value: on("spendingKeepsPace")
               ? "Fixed withdrawals rise with inflation"
               : "Fixed withdrawals stay flat in nominal dollars",
+          },
+        ]
+      : []),
+    // The rate and what the verdict is worth, and deliberately not the age it
+    // was worked out for: see SeppPanel for what stays on the screen
+    ...(on("sepp")
+      ? [
+          {
+            label: "SEPP Check",
+            value: `Estimate at ${sliders.seppRate ?? DEFAULT_SEPP_RATE}% interest, not tax advice`,
           },
         ]
       : []),

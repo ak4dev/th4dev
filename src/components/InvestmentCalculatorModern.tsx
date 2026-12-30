@@ -21,7 +21,9 @@ import {
   solveLaneTarget,
   type Lane,
 } from "../common/helpers/lane-model";
-import { PanelContainer } from "./ui/primitives";
+import { planCaveats, seppChecks } from "../common/helpers/plan-checks";
+import type { SeppCheck } from "../common/helpers/sepp";
+import { CautionNote, PanelContainer } from "./ui/primitives";
 import {
   planAssumptions,
   type PdfKeyValue,
@@ -31,6 +33,7 @@ import { InvestmentLineChart } from "./investment-line-chart";
 import PortfolioPanel from "./portfolio/PortfolioPanel";
 import { portfolioLane } from "./portfolio/portfolio-lane";
 import LanePanel from "./calculator/LanePanel";
+import SeppPanel from "./calculator/SeppPanel";
 import {
   HelperText,
   InvestmentSlider,
@@ -48,6 +51,7 @@ import {
   DEFAULT_FIRE_SWR,
   DEFAULT_FIRE_CURRENT_AGE,
   DEFAULT_FIRE_RETIREMENT_AGE,
+  DEFAULT_SEPP_RATE,
   MAX_INFLATION_RATE,
   DEFAULT_VOLATILITY,
   MAX_VOLATILITY,
@@ -144,6 +148,12 @@ const PopoverContent = styled(Popover.Content, {
   minWidth: "200px",
   boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
   animation: `${fadeInUp.toString()} 0.2s ease`,
+});
+const Caveats = styled("div", {
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  marginTop: "20px",
 });
 const InfoGrid = styled("div", {
   display: "grid",
@@ -256,6 +266,16 @@ const TOOL_TOGGLES: [keyof FeatureToggles, string, string][] = [
     "Indexed Spending",
     "The fixed withdrawal becomes a today's-dollars figure that rises with inflation. Worth about 45% of a 30-year ending balance.",
   ],
+  [
+    "sepp",
+    "SEPP Limit",
+    "Checks withdrawals before 59½ against the most the IRS's equal-payment rule could allow, and names anything in the plan that would break it.",
+  ],
+  [
+    "earlyAccess",
+    "Early Access",
+    "Draws on an account before its withdrawals begin, from Roth contributions and from conversions once each has aged five years.",
+  ],
 ];
 
 /* ---------------- Info Panel Rows ---------------- */
@@ -293,6 +313,15 @@ const paidRange = (l: Lane): number[] => {
           .slice(0, depletedAt)
           .filter((m) => m > 0);
   return beforeRunningDry.length > 0 ? beforeRunningDry : l.withdrawals;
+};
+
+/** Early draws paid in full; the month they first fell short pays only what was left */
+const earlyPaid = (l: Lane): number[] => {
+  const inFull = l.calc
+    .getEarlyDrawSchedule()
+    .slice(0, l.calc.getEarlyShortAtMonth())
+    .filter((m) => m > 0);
+  return inFull.length > 0 ? inFull : l.earlyDraws;
 };
 
 /** "$X/mo", or "$X–$Y/mo" where the two ends differ */
@@ -353,6 +382,51 @@ const fixedWithdrawalRange = (l: Lane): string => {
   if (l.plan.spendingKeepsPace) notes.push("indexed");
   return `${moRange(paid)} drawn nominal (${notes.join(", ")})`;
 };
+
+/** What early access paid, when it first could not, and what converting cost */
+const earlyAccessRows = (l: Lane, today: Date): PdfKeyValue[] => {
+  if (!l.plan.earlyAccess) return [];
+  const shortAt = l.calc.getEarlyShortAtMonth();
+  const tax = l.calc.getConversionTax();
+  return [
+    {
+      label: `(${l.id}) Early Draws`,
+      value:
+        l.earlyDraws.length > 0
+          ? `${moRange(earlyPaid(l))} drawn nominal${l.plan.spendingKeepsPace ? " (indexed)" : ""}`
+          : "None reachable",
+    },
+    {
+      // Not "Runs Out": the account can be full and the money still waiting
+      label: `(${l.id}) Early Draws Fall Short`,
+      value:
+        shortAt === undefined
+          ? "Not before withdrawals start"
+          : `From ${dateAfterMonths(today, shortAt)} (plan line)`,
+    },
+    ...(tax > 0
+      ? [{ label: `(${l.id}) Conversion Tax`, value: formatCurrency(tax) }]
+      : []),
+  ];
+};
+
+/**
+ * The SEPP verdict for the info panel and the PDF, in words. No limit, age or
+ * end date: see SeppPanel, which is the only place those are shown.
+ */
+const seppRow = (l: Lane, check: SeppCheck | undefined): PdfKeyValue[] =>
+  check
+    ? [
+        {
+          label: `(${l.id}) SEPP Check`,
+          value: check.over
+            ? "Above the estimated limit"
+            : check.breaks.length > 0
+              ? "Within the limit, but the plan would break the series"
+              : "Within the estimated limit",
+        },
+      ]
+    : [];
 
 /**
  * A risk share as a percentage. A real but small risk is shown as "<1%"
@@ -688,6 +762,25 @@ export default function InvestmentCalculatorModern({
     [solveTarget, laneB],
   );
 
+  /* ---------------- Plan Checks ---------------- */
+
+  const currentAge = sliders.fireCurrentAge ?? DEFAULT_FIRE_CURRENT_AGE;
+  const seppRate = sliders.seppRate ?? DEFAULT_SEPP_RATE;
+  const sepp = useMemo(
+    () =>
+      seppChecks(
+        lanes,
+        toggles,
+        { currentAge, ratePct: seppRate },
+        rolloverApplied ? laneA.plan.yearsOfGrowth : undefined,
+      ),
+    [lanes, toggles, currentAge, seppRate, rolloverApplied, laneA],
+  );
+  const caveats = useMemo(
+    () => planCaveats(lanes, toggles, today, sepp),
+    [lanes, toggles, today, sepp],
+  );
+
   /* ---------------- Info Panel ---------------- */
 
   // Every row the panel prints, and the same list the PDF takes as its
@@ -746,10 +839,12 @@ export default function InvestmentCalculatorModern({
                 value:
                   depletedAt !== undefined
                     ? `${dateAfterMonths(today, depletedAt)} (plan line)`
-                    : withdrawing
+                    : l.draws
                       ? "Not within horizon (plan line)"
                       : "N/A",
               },
+              ...earlyAccessRows(l, today),
+              ...seppRow(l, sepp[id]),
               // Printed whenever what LEAVES the portfolio differs from what
               // the user typed - a policy re-reads it from the balance, a tax
               // grosses it up, or both. It used to be gated on the policy
@@ -830,7 +925,7 @@ export default function InvestmentCalculatorModern({
     // Which accounts that band set is built from, and which of them spend
     const mcLanes = (portfolioBands ? lanes : [laneA]).map((l) => ({
       id: l.id,
-      withdrawing: l.withdrawals.length > 0,
+      withdrawing: l.draws,
     }));
 
     return [
@@ -874,9 +969,7 @@ export default function InvestmentCalculatorModern({
           : undefined,
       ),
       ...mcRows("B", mcBandsB),
-      ...ruinRows(mcBandsB, [
-        { id: "B", withdrawing: laneB.withdrawals.length > 0 },
-      ]),
+      ...ruinRows(mcBandsB, [{ id: "B", withdrawing: laneB.draws }]),
     ];
   }, [
     lanes,
@@ -888,6 +981,7 @@ export default function InvestmentCalculatorModern({
     rolloverApplied,
     mcBandsA,
     mcBandsB,
+    sepp,
   ]);
 
   /* ---------------- PDF Report ---------------- */
@@ -1084,6 +1178,16 @@ export default function InvestmentCalculatorModern({
               </HelperText>
             </ToggleSection>
           )}
+          {isTool(toggles, "sepp") && (
+            <ToggleSection>
+              <SeppPanel
+                lanes={lanes}
+                checks={sepp}
+                sliders={sliders}
+                updateSlider={updateSlider}
+              />
+            </ToggleSection>
+          )}
           <InvestmentSlider
             label="Inflation (%)"
             value={sliders.yearlyInflation ?? DEFAULT_INFLATION_RATE}
@@ -1120,6 +1224,15 @@ export default function InvestmentCalculatorModern({
           </Popover.Root>
         ))}
       </AmountsGrid>
+
+      {/* What the line below leaves out, where it is about to be read */}
+      {caveats.length > 0 && (
+        <Caveats role="note" aria-label="What this projection leaves out">
+          {caveats.map((text) => (
+            <CautionNote key={text}>{text}</CautionNote>
+          ))}
+        </Caveats>
+      )}
 
       {/* Chart */}
       <InvestmentLineChart
@@ -1167,7 +1280,7 @@ export default function InvestmentCalculatorModern({
             sliders.fireAnnualExpenses ?? DEFAULT_FIRE_ANNUAL_EXPENSES
           }
           safeWithdrawalRate={sliders.fireSWR ?? DEFAULT_FIRE_SWR}
-          currentAge={sliders.fireCurrentAge ?? DEFAULT_FIRE_CURRENT_AGE}
+          currentAge={currentAge}
           targetRetirementAge={
             sliders.fireRetirementAge ?? DEFAULT_FIRE_RETIREMENT_AGE
           }

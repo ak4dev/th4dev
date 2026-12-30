@@ -68,6 +68,28 @@ export interface DynamicWithdrawal {
 }
 
 /**
+ * Money drawn from an account BEFORE its ordinary withdrawals begin, out of
+ * what a Roth account can pay early without the 10% additional tax. The draws
+ * stop when `PlanInputs.withdrawalStartYear` arrives. See early-access.ts for
+ * the rules and for what is left out.
+ *
+ * With `PlanInputs.spendingKeepsPace`, `monthlyDraw` and `annualConversion`
+ * are today's-dollars figures that rise with inflation, like the ordinary
+ * withdrawal. `PlanInputs.withdrawalTaxPct` is charged on each conversion in
+ * the month it is made, and never on the early draws, whose tax is paid.
+ */
+export interface EarlyAccess {
+  /** Early draw in USD a month */
+  monthlyDraw: number;
+  /** Years from today at which the early draws begin */
+  startYear: number;
+  /** Roth contributions already made and not yet withdrawn, in USD */
+  rothBasis: number;
+  /** Amount converted to Roth each year, in USD; reachable five years later */
+  annualConversion: number;
+}
+
+/**
  * Both tracks of a rolled-over balance, so the inflation-adjusted figure is
  * not deflated a second time inside the receiving investment.
  */
@@ -189,6 +211,8 @@ export interface PlanInputs {
    * balance - so this governs the fixed withdrawal alone.
    */
   spendingKeepsPace?: boolean;
+  /** Draws taken before `withdrawalStartYear`; absent means there are none */
+  earlyAccess?: EarlyAccess;
   /** Whether a rollover from the other lane lands in this plan */
   rollOver?: boolean;
   /** Amount rolled in from another investment; a bare number is added to both tracks */
@@ -229,6 +253,10 @@ export interface FeatureToggles {
   taxes: boolean;
   /** Fixed withdrawals are today's-dollars spending and rise with inflation */
   spendingKeepsPace: boolean;
+  /** Checks withdrawals before 59 1/2 against the most a SEPP could pay */
+  sepp: boolean;
+  /** Draws on Roth contributions and aged conversions before withdrawals begin */
+  earlyAccess: boolean;
 }
 
 /**

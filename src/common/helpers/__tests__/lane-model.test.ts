@@ -977,3 +977,57 @@ describe("a dynamic policy held at its ceiling says so", () => {
     expect(policy("5000000", 1_000_000).ceilingBinds).toBe(false);
   });
 });
+
+describe("early access", () => {
+  const early = (
+    sliders: Record<string, number>,
+    toggles: Partial<LaneContext["toggles"]> = {},
+  ) =>
+    buildLane(
+      "A",
+      {
+        sliders: {
+          ...DEFAULT_SLIDERS,
+          yearsOfGrowthA: 20,
+          withdrawalStartYearA: 10,
+          earlyDrawA: 500,
+          rothBasisA: 40_000,
+          ...sliders,
+        },
+        inputs: { ...DEFAULT_INPUTS, currentAmountA: "100000" },
+        toggles: {
+          ...DEFAULT_TOGGLES,
+          advanced: true,
+          earlyAccess: true,
+          ...toggles,
+        },
+      },
+      TODAY,
+    );
+
+  it("reaches the plan only while its tool is on", () => {
+    expect(early({}).plan.earlyAccess).toEqual({
+      monthlyDraw: 500,
+      startYear: 0,
+      rothBasis: 40_000,
+      annualConversion: 0,
+    });
+    expect(early({}).draws).toBe(true);
+    expect(early({}, { earlyAccess: false }).plan.earlyAccess).toBeUndefined();
+    expect(early({}, { advanced: false }).plan.earlyAccess).toBeUndefined();
+  });
+
+  it("is absent when there is nothing to draw, or no year to draw it in", () => {
+    expect(early({ earlyDrawA: 0 }).plan.earlyAccess).toBeUndefined();
+    expect(early({ withdrawalStartYearA: 0 }).plan.earlyAccess).toBeUndefined();
+    // Stranded past the withdrawal date by a later change to it: a report
+    // would otherwise print "from year 12 to year 10"
+    expect(early({ earlyDrawStartYearA: 12 }).plan.earlyAccess).toBeUndefined();
+  });
+
+  it("claims no more contributions than the account holds", () => {
+    expect(early({ rothBasisA: 900_000 }).plan.earlyAccess?.rothBasis).toBe(
+      100_000,
+    );
+  });
+});

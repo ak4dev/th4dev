@@ -18,9 +18,12 @@
  * ================================================== */
 
 import {
+  MAX_ANNUAL_CONVERSION,
+  MAX_ANNUAL_CONVERSION_LIMIT,
   MAX_ANNUAL_FEE,
   MAX_WITHDRAWAL_TAX,
   MAX_MONTHLY_CONTRIBUTION,
+  MAX_MONTHLY_WITHDRAWAL,
   MAX_MONTHLY_WITHDRAWAL_LIMIT,
   MAX_PROJECTED_GAIN,
   MAX_WITHDRAWAL_RATE,
@@ -120,6 +123,69 @@ export default function LanePanel({
       MAX_MONTHLY_WITHDRAWAL_LIMIT,
     );
 
+  /**
+   * Draws on this account before its ordinary withdrawals begin. Bounded by
+   * the date those start, because that is when the early draws stop.
+   */
+  const earlyAccessControls = () => {
+    const start = lane.plan.withdrawalStartYear;
+    if (start <= 0) {
+      return (
+        <HelperText>
+          Early Access covers the years before Withdrawal Start Year. That is
+          set to 0 here, so there are none to cover.
+        </HelperText>
+      );
+    }
+    const stored = (base: SliderBaseKey) =>
+      sliders[laneKey(base, id)] ?? MIN_VALUE;
+    const draw = stored("earlyDraw");
+    const conversion = stored("annualConversion");
+    return (
+      <>
+        {slider(
+          "earlyDraw",
+          "Early Draw",
+          Math.max(MAX_MONTHLY_WITHDRAWAL, draw),
+          1,
+          draw,
+          MAX_MONTHLY_WITHDRAWAL_LIMIT,
+        )}
+        {slider(
+          "earlyDrawStartYear",
+          "Early Draw Start Year",
+          start,
+          0.5,
+          Math.min(stored("earlyDrawStartYear"), start),
+        )}
+        {slider(
+          "rothBasis",
+          "Roth Contributions So Far",
+          lane.initialAmount,
+          1,
+          Math.min(stored("rothBasis"), lane.initialAmount),
+        )}
+        {slider(
+          "annualConversion",
+          "Yearly Roth Conversion",
+          Math.max(MAX_ANNUAL_CONVERSION, conversion),
+          1,
+          conversion,
+          MAX_ANNUAL_CONVERSION_LIMIT,
+        )}
+        <HelperText>
+          Early draws come out monthly until Withdrawal Start Year, first from
+          Roth contributions, then from conversions five years after each was
+          made. Earnings and future contributions are never touched. With Taxes
+          on, each conversion pays the Withdrawal Tax rate out of this account
+          when it is made; paying it with this account's own money before 59½
+          can itself add a 10% tax, which is not counted. An estimate, not tax
+          advice.
+        </HelperText>
+      </>
+    );
+  };
+
   return (
     <PanelContainer surface="column">
       <CurrencyInput
@@ -190,6 +256,7 @@ export default function LanePanel({
             0.5,
             lane.plan.withdrawalStartYear,
           )}
+          {isTool(toggles, "earlyAccess") && earlyAccessControls()}
           {isTool(toggles, "fees") &&
             slider(
               "annualFee",

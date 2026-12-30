@@ -65,6 +65,8 @@ const fullState: NormalizedState = {
     dynamicWithdrawal: true,
     taxes: true,
     spendingKeepsPace: true,
+    sepp: true,
+    earlyAccess: true,
     monteCarloMode: "individual",
     returnModel: "normal",
   },

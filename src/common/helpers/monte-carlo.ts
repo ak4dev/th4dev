@@ -70,6 +70,7 @@ import {
 } from "../constants/app-constants";
 import type { DisplayTrack, PlanInputs, ReturnModel } from "../types/types";
 import { bisect } from "./bisect";
+import { EarlyAccessLedger } from "./early-access";
 import {
   dynamicMonthlyWithdrawal,
   grossWithdrawal,
@@ -857,6 +858,11 @@ function simulateOnce(
   // out when it asked for money it did not have, having once had some
   let hasHeldBalance = false;
   let ranOutAt: number | undefined;
+  // Per path, like the draw below: how much is reachable depends on what this
+  // path has already paid out
+  const earlyAccess = params.earlyAccess
+    ? new EarlyAccessLedger(params)
+    : undefined;
   let monthlyRate = 0;
   let dynamicMonthly = 0;
   // Per PATH, never hoisted: a clustered draw carries a regime that must
@@ -951,10 +957,14 @@ function simulateOnce(
     // caps its draw: the balance floors at zero instead of going negative and
     // compounding a debt for the rest of the horizon
     if (nominal > 0) hasHeldBalance = true;
+    const early = earlyAccess?.step(month, nominal);
+    if (early) nominal -= early.paid + early.tax;
     nominal -= Math.min(requested, Math.max(0, nominal));
     if (nominal <= 0) {
       nominal = 0;
-      if (requested > 0 && hasHeldBalance) ranOutAt ??= month;
+      if (requested + (early?.requested ?? 0) > 0 && hasHeldBalance) {
+        ranOutAt ??= month;
+      }
     }
 
     nominal += nominal * monthlyRate;

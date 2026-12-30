@@ -64,6 +64,31 @@ describe("planAssumptions", () => {
     });
   });
 
+  it("states early access as it was entered, and only when it ran", () => {
+    const early = {
+      monthlyDraw: 800,
+      startYear: 2,
+      rothBasis: 20_000,
+      annualConversion: 9_600,
+    };
+    const r = rows({ advanced: true }, [lane("B", { earlyAccess: early })]);
+    expect(r["Early Draw (B)"]).toBe("$800/mo from year 2 to year 10");
+    expect(r["Roth Contributions (B)"]).toBe("$20,000");
+    expect(r["Yearly Conversion (B)"]).toBe("$9,600, drawn after five years");
+    expect(rows({ advanced: true })["Early Draw (A)"]).toBeUndefined();
+  });
+
+  it("never prints the age a SEPP was checked for", () => {
+    const r = rows({ advanced: true, sepp: true }, [lane("A")], {
+      ...DEFAULT_SLIDERS,
+      fireCurrentAge: 47,
+      seppRate: 4.5,
+    });
+    expect(r["SEPP Check"]).toBe("Estimate at 4.5% interest, not tax advice");
+    expect(JSON.stringify(r)).not.toMatch(/\b47\b/);
+    expect(rows({ advanced: true })["SEPP Check"]).toBeUndefined();
+  });
+
   it("names the volatility every simulated figure rests on", () => {
     // Sigma moves the depletion figure further than any other single input,
     // and the Key Metrics section prints four figures that depend on it. A

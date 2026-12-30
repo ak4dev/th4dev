@@ -1,0 +1,40 @@
+/* ==================================================
+ * Plan Time
+ *
+ * The two conversions every engine steps by: years into
+ * whole months, and months into what prices have done.
+ * They sit below the engines so that a rule both engines
+ * share (see early-access.ts) can use them without
+ * importing either one.
+ * ================================================== */
+
+import {
+  MONTHS_PER_YEAR,
+  PERCENTAGE_DIVISOR,
+} from "../constants/app-constants";
+
+/** Converts a (possibly fractional) year offset into whole months, e.g. 10.5 -> 126 */
+export function toMonths(years: number): number {
+  return Math.round(years * MONTHS_PER_YEAR);
+}
+
+/**
+ * Inflation index for a guardrail entered in today's dollars: (1 + i)^t, the
+ * reciprocal of the deflator this engine applies to every checkpoint. A floor
+ * or ceiling multiplied by it keeps a constant purchasing power for the whole
+ * plan instead of shrinking in real terms every year.
+ *
+ * @param inflationPct   - Annual inflation as a percentage (PlanInputs.inflationPct)
+ * @param monthsElapsed  - Whole months from today
+ * @returns The multiplier to apply to a guardrail at that month (1 at month 0)
+ */
+export function guardrailIndex(
+  inflationPct: number,
+  monthsElapsed: number,
+): number {
+  if (!inflationPct) return 1;
+  return Math.pow(
+    1 + inflationPct / PERCENTAGE_DIVISOR,
+    monthsElapsed / MONTHS_PER_YEAR,
+  );
+}

@@ -12,7 +12,10 @@ import {
   type NumericFieldPolicy,
 } from "../../common/helpers/numeric-field";
 import { formatCurrency } from "../../common/helpers/format";
-import { computePortfolioProjection } from "../../common/helpers/portfolio-projection";
+import {
+  computePortfolioProjection,
+  drawnEarly,
+} from "../../common/helpers/portfolio-projection";
 import { validateStockUrlTemplate } from "../../common/helpers/stock-client";
 import type { PortfolioHolding } from "../../common/types/portfolio-types";
 import type { PortfolioLane } from "./portfolio-lane";
@@ -212,7 +215,8 @@ const ALLOCATION_FIELD = {
  *
  * Formula (same as computePortfolioProjection, solved for elapsed fractional years):
  *   drawn  = max(0, elapsedYears - withdrawalStartYear)
- *   target = startPrice × (1 + drawn × 12 × monthlyWithdrawal / totalPortfolioValue)
+ *   target = startPrice × (1 + (early + drawn × 12 × monthlyWithdrawal) / totalPortfolioValue)
+ * where `early` is what early access has taken out over the same time.
  *
  * The two clocks are different and the subtraction is what reconciles them:
  * `elapsedYears` counts forward from the day the projection was pinned, while
@@ -230,6 +234,7 @@ function computeTargetPriceToday(
   totalPortfolioValue: number,
   monthlyWithdrawal: number,
   withdrawalStartYear: number,
+  earlyOutflow: readonly number[],
 ): number | undefined {
   if (h.startPrice == null) return h.currentPrice;
   if (!h.projectionStartDate || totalPortfolioValue <= 0) return h.startPrice;
@@ -239,11 +244,10 @@ function computeTargetPriceToday(
       (365.25 * 24 * 60 * 60 * 1000),
   );
   const yearsDrawing = Math.max(0, elapsedYears - withdrawalStartYear);
-  return Math.max(
-    0,
-    h.startPrice *
-      (1 + (yearsDrawing * 12 * monthlyWithdrawal) / totalPortfolioValue),
-  );
+  const drawn =
+    drawnEarly(earlyOutflow, elapsedYears) +
+    yearsDrawing * 12 * monthlyWithdrawal;
+  return Math.max(0, h.startPrice * (1 + drawn / totalPortfolioValue));
 }
 
 /* ==================================================
@@ -348,6 +352,7 @@ export default function PortfolioPanel({
           totalPortfolioValue: active.portfolioValue,
           monthlyWithdrawal: active.monthlyWithdrawal,
           withdrawalStartYear: active.withdrawalStartYear,
+          earlyOutflow: active.earlyOutflow,
           yearsForward: active.years,
         })
       : {};
@@ -384,6 +389,8 @@ export default function PortfolioPanel({
           {formatCurrency(Math.max(0, active.portfolioValue))}
         </PortfolioValueValue>
         <PortfolioMeta>
+          {active.earlyDraw > 0 &&
+            `· Early draw: ${formatCurrency(active.earlyDraw)} `}
           · Monthly withdrawal: {formatCurrency(active.monthlyWithdrawal)} ·
           Horizon: {active.years} yrs
         </PortfolioMeta>
@@ -406,6 +413,7 @@ export default function PortfolioPanel({
               active.portfolioValue,
               active.monthlyWithdrawal,
               active.withdrawalStartYear,
+              active.earlyOutflow,
             );
             const targetMet =
               targetPrice != null && h.currentPrice != null

@@ -32,6 +32,7 @@ import {
   DEFAULT_TARGET_VALUE,
   DEFAULT_VOLATILITY,
   DEFAULT_WITHDRAWAL_TAX,
+  DEFAULT_SEPP_RATE,
   DEFAULT_WITHDRAWAL_RATE,
   DEFAULT_WITHDRAWAL_FLOOR,
   DEFAULT_WITHDRAWAL_CEILING,
@@ -102,6 +103,8 @@ export const DEFAULT_TOGGLES: TogglesState = {
   dynamicWithdrawal: false,
   taxes: false,
   spendingKeepsPace: false,
+  sepp: false,
+  earlyAccess: false,
   monteCarloMode: "combined",
   // The one default that is not the engine's own. See TogglesState.returnModel
   // for why the app asks for a different market than the engine assumes.
@@ -140,11 +143,16 @@ export const DEFAULT_SLIDERS: Record<DefaultedSliderKey, number> = {
   ...lanes("annualFee", 0),
   ...lanes("volatility", DEFAULT_VOLATILITY),
   ...lanes("withdrawalTax", DEFAULT_WITHDRAWAL_TAX),
+  ...lanes("earlyDraw", 0),
+  ...lanes("earlyDrawStartYear", 0),
+  ...lanes("rothBasis", 0),
+  ...lanes("annualConversion", 0),
   yearlyInflation: DEFAULT_INFLATION_RATE,
   fireAnnualExpenses: DEFAULT_FIRE_ANNUAL_EXPENSES,
   fireSWR: DEFAULT_FIRE_SWR,
   fireCurrentAge: DEFAULT_FIRE_CURRENT_AGE,
   fireRetirementAge: DEFAULT_FIRE_RETIREMENT_AGE,
+  seppRate: DEFAULT_SEPP_RATE,
 };
 
 export const DEFAULT_INPUTS: InputValues = {

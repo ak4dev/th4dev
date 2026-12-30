@@ -16,11 +16,10 @@ import {
   MAX_WITHDRAWAL_TAX,
   MAX_YEARS_OF_GROWTH,
 } from "../constants/app-constants";
+import { EarlyAccessLedger } from "./early-access";
+import { guardrailIndex, toMonths } from "./plan-time";
 
-/** Converts a (possibly fractional) year offset into whole months, e.g. 10.5 -> 126 */
-export function toMonths(years: number): number {
-  return Math.round(years * MONTHS_PER_YEAR);
-}
+export { guardrailIndex, toMonths } from "./plan-time";
 
 /**
  * The plan's clock: today at local midnight.
@@ -37,27 +36,6 @@ export function toMonths(years: number): number {
  * time-of-day component.
  */
 export const planAnchor = (): Date => startOfDay(new Date());
-
-/**
- * Inflation index for a guardrail entered in today's dollars: (1 + i)^t, the
- * reciprocal of the deflator this engine applies to every checkpoint. A floor
- * or ceiling multiplied by it keeps a constant purchasing power for the whole
- * plan instead of shrinking in real terms every year.
- *
- * @param inflationPct   - Annual inflation as a percentage (PlanInputs.inflationPct)
- * @param monthsElapsed  - Whole months from today
- * @returns The multiplier to apply to a guardrail at that month (1 at month 0)
- */
-export function guardrailIndex(
-  inflationPct: number,
-  monthsElapsed: number,
-): number {
-  if (!inflationPct) return 1;
-  return Math.pow(
-    1 + inflationPct / PERCENTAGE_DIVISOR,
-    monthsElapsed / MONTHS_PER_YEAR,
-  );
-}
 
 /**
  * What the portfolio must give up so that `spendable` dollars reach the user:
@@ -146,6 +124,11 @@ export class InvestmentCalculator {
   private readonly growthMatrix: LineGraphEntry[] = [];
   private readonly monthlyMatrix: LineGraphEntry[] = [];
   private readonly withdrawalSchedule: number[] = [];
+  private readonly earlyDrawSchedule: number[] = [];
+  private readonly earlyOutflowSchedule: number[] = [];
+  private earlyAccess: EarlyAccessLedger | undefined;
+  private earlyShortAtMonth: number | undefined;
+  private conversionTax = 0;
   private cumulativeFees = 0;
   /** Absolute months elapsed since today while simulating */
   private monthsElapsed = 0;
@@ -197,6 +180,13 @@ export class InvestmentCalculator {
     this.growthMatrix.length = 0;
     this.monthlyMatrix.length = 0;
     this.withdrawalSchedule.length = 0;
+    this.earlyDrawSchedule.length = 0;
+    this.earlyOutflowSchedule.length = 0;
+    this.earlyAccess = this.props.earlyAccess
+      ? new EarlyAccessLedger(this.props)
+      : undefined;
+    this.earlyShortAtMonth = undefined;
+    this.conversionTax = 0;
     this.cumulativeFees = 0;
     this.monthsElapsed = 0;
     this.dynamicMonthly = 0;
@@ -252,9 +242,45 @@ export class InvestmentCalculator {
   /**
    * Returns the withdrawal actually applied in each simulated month (0 where
    * none was taken). Only meaningful after calculateGrowth() has been called.
+   *
+   * Early draws are not in it (see getEarlyDrawSchedule). They come first and
+   * under different rules, and everything read off the first entry here - the
+   * opening draw rate, the SEPP check, "Growth covers draw from" - is about
+   * the ordinary withdrawal.
    */
   public getWithdrawalSchedule(): number[] {
     return this.withdrawalSchedule;
+  }
+
+  /**
+   * The early draw actually paid in each simulated month, 0 where none was.
+   * Only meaningful after calculateGrowth() has been called.
+   */
+  public getEarlyDrawSchedule(): number[] {
+    return this.earlyDrawSchedule;
+  }
+
+  /**
+   * Everything early access took out of the account in each simulated month:
+   * the draw, and the tax on that month's conversion.
+   */
+  public getEarlyOutflowSchedule(): number[] {
+    return this.earlyOutflowSchedule;
+  }
+
+  /**
+   * Months from today at which an early draw first asked for more than was
+   * reachable, or undefined when it never did. The account may be full at the
+   * time: the money is there and still waiting out its five years, which is
+   * why this is not the same question as getDepletedAtMonth.
+   */
+  public getEarlyShortAtMonth(): number | undefined {
+    return this.earlyShortAtMonth;
+  }
+
+  /** Tax paid out of this account on conversions, over the whole plan */
+  public getConversionTax(): number {
+    return Math.floor(this.conversionTax);
   }
 
   /**
@@ -339,6 +365,7 @@ export class InvestmentCalculator {
       // balance at zero, so an exhausted portfolio stops paying out instead of
       // compounding a negative balance at the growth rate.
       if (this.nominal > 0) this.hasHeldBalance = true;
+      const early = this.takeEarlyDraw();
       const requested = this.currentWithdrawal();
       const withdrawal = Math.min(requested, Math.max(0, this.nominal));
       this.withdrawalSchedule.push(withdrawal);
@@ -348,7 +375,7 @@ export class InvestmentCalculator {
         // Only a plan that asked for money it did not have has run dry; one
         // that merely starts empty and is being funded has not - so it must
         // also have held something to lose
-        if (requested > 0 && this.hasHeldBalance) {
+        if (requested + early > 0 && this.hasHeldBalance) {
           this.depletedAtMonth ??= this.monthsElapsed;
         }
       }
@@ -429,6 +456,26 @@ export class InvestmentCalculator {
       );
     }
     return this.dynamicMonthly;
+  }
+
+  /**
+   * Takes this month's early draw and any conversion tax out of the balance,
+   * and returns the draw that was asked for. It ends the month ordinary
+   * withdrawals begin, so the two are never both taken.
+   */
+  private takeEarlyDraw(): number {
+    if (!this.earlyAccess) return 0;
+    const { requested, paid, tax } = this.earlyAccess.step(
+      this.monthsElapsed,
+      this.nominal,
+    );
+    this.nominal -= paid + tax;
+    this.conversionTax += tax;
+    this.earlyDrawSchedule.push(paid);
+    this.earlyOutflowSchedule.push(paid + tax);
+    // Under a cent is arithmetic, not a shortfall
+    if (requested - paid > 0.005) this.earlyShortAtMonth ??= this.monthsElapsed;
+    return requested;
   }
 
   /**

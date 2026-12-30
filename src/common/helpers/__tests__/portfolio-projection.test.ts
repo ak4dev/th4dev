@@ -75,6 +75,31 @@ describe("computePortfolioProjection - deferred withdrawals", () => {
   });
 });
 
+describe("computePortfolioProjection - early access", () => {
+  const required = (earlyOutflow?: number[]) =>
+    computePortfolioProjection({
+      holdings: [{ symbol: "AAA", allocationPct: 50, currentPrice: 10 }],
+      totalPortfolioValue: 100_000,
+      monthlyWithdrawal: 1_000,
+      withdrawalStartYear: 2,
+      earlyOutflow,
+      yearsForward: 3,
+    }).AAA.map((point) => point.requiredPrice);
+
+  it("counts money taken out before withdrawals begin", () => {
+    // $500 a month for the two years before withdrawals start: $6,000 a year
+    // on $100,000 asks 6% more of the price each year, then the ordinary
+    // $12,000 a year takes over on top of it
+    const early = Array.from({ length: 36 }, (_, m) => (m < 24 ? 500 : 0));
+    required(early).forEach((price, year) =>
+      expect(price).toBeCloseTo([10, 10.6, 11.2, 12.4][year], 10),
+    );
+    required().forEach((price, year) =>
+      expect(price).toBeCloseTo([10, 10, 10, 11.2][year], 10),
+    );
+  });
+});
+
 describe("computePortfolioProjection", () => {
   it("returns empty object when holdings have no currentPrice", () => {
     const result = computePortfolioProjection({

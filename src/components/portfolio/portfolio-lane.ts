@@ -31,6 +31,10 @@ export interface PortfolioLane {
    * a representative amount (the first scheduled withdrawal), not a slider.
    */
   monthlyWithdrawal: number;
+  /** Early draw in USD a month, 0 when early access takes nothing */
+  earlyDraw: number;
+  /** Everything early access took out, by month from today; empty when off */
+  earlyOutflow: readonly number[];
   /** Annual projected gain percentage (e.g. 10 for 10%) */
   projectedGain: number;
   /** Year offset at which withdrawals begin */
@@ -54,6 +58,8 @@ export interface PortfolioLane {
 export const portfolioLane = (l: Lane): PortfolioLane => ({
   portfolioValue: l.initialAmount,
   monthlyWithdrawal: l.withdrawals[0] ?? 0,
+  earlyDraw: l.earlyDraws[0] ?? 0,
+  earlyOutflow: l.calc.getEarlyOutflowSchedule(),
   projectedGain: l.plan.projectedGain,
   withdrawalStartYear: l.plan.withdrawalStartYear,
   years: l.plan.yearsOfGrowth,

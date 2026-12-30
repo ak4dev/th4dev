@@ -15,6 +15,12 @@ export const DEFAULT_WITHDRAWAL_RATE = 4;
 export const DEFAULT_WITHDRAWAL_FLOOR = 0;
 /** No tax modelled until the user names a rate; 0 keeps both engines untouched */
 export const DEFAULT_WITHDRAWAL_TAX = 0;
+/**
+ * SEPP interest rate, as a percentage. 5 is the rate Notice 2022-6 always
+ * allows; a higher one is allowed only while 120% of the federal mid-term
+ * rate is above it, which the user has to look up and type.
+ */
+export const DEFAULT_SEPP_RATE = 5;
 
 /* ---------- Investment Limits ---------- */
 export const MAX_MONTHLY_CONTRIBUTION = 5000;
@@ -77,6 +83,11 @@ export const MAX_ANNUAL_FEE = 3;
  */
 export const DEFAULT_VOLATILITY = 18;
 export const MAX_VOLATILITY = 30;
+export const MAX_SEPP_RATE = 10;
+/** Default span of the yearly conversion track; the box and a stored figure go further */
+export const MAX_ANNUAL_CONVERSION = 100_000;
+/** Sanity bound on a stored yearly conversion, as MAX_MONTHLY_WITHDRAWAL_LIMIT is on a withdrawal */
+export const MAX_ANNUAL_CONVERSION_LIMIT = 10_000_000;
 export const MAX_WITHDRAWAL_RATE = 20;
 /**
  * Ceiling on the effective withdrawal tax rate.
@@ -117,6 +128,8 @@ export const MAX_WITHDRAWAL_TAX = 60;
  */
 export const DEFAULT_WITHDRAWAL_CEILING = MAX_MONTHLY_WITHDRAWAL;
 export const MAX_AGE = 120;
+/** Youngest age the age controls offer */
+export const MIN_AGE = 18;
 export const MAX_ANNUAL_EXPENSES = 1_000_000;
 
 /**
@@ -201,6 +214,10 @@ export const SLIDER_BASE_KEYS = [
   "annualFee",
   "volatility",
   "withdrawalTax",
+  "earlyDraw",
+  "earlyDrawStartYear",
+  "rothBasis",
+  "annualConversion",
 ] as const;
 export type SliderBaseKey = (typeof SLIDER_BASE_KEYS)[number];
 
@@ -211,6 +228,7 @@ export const GLOBAL_SLIDER_KEYS = [
   "fireSWR",
   "fireCurrentAge",
   "fireRetirementAge",
+  "seppRate",
 ] as const;
 export type GlobalSliderKey = (typeof GLOBAL_SLIDER_KEYS)[number];
 
@@ -286,6 +304,10 @@ const LANE_SLIDER_MAX: Record<SliderBaseKey, number> = {
   annualFee: MAX_ANNUAL_FEE,
   volatility: MAX_VOLATILITY,
   withdrawalTax: MAX_WITHDRAWAL_TAX,
+  earlyDraw: MAX_MONTHLY_WITHDRAWAL_LIMIT,
+  earlyDrawStartYear: MAX_YEARS_OF_GROWTH,
+  rothBasis: Number.MAX_SAFE_INTEGER,
+  annualConversion: MAX_ANNUAL_CONVERSION_LIMIT,
 };
 
 /** Range of each whole-plan slider */
@@ -295,6 +317,7 @@ const GLOBAL_SLIDER_LIMITS: Record<GlobalSliderKey, SliderLimit> = {
   fireSWR: { min: MIN_VALUE, max: PERCENTAGE_DIVISOR },
   fireCurrentAge: { min: MIN_VALUE, max: MAX_AGE },
   fireRetirementAge: { min: MIN_VALUE, max: MAX_AGE },
+  seppRate: { min: MIN_VALUE, max: MAX_SEPP_RATE },
 };
 
 /**

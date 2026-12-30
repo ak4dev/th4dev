@@ -30,6 +30,24 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   figure that rises with inflation, rather than a flat nominal instruction. A
   plan told prices rise 3% a year and then handed a grocery bill held flat for
   twenty years is describing a 45% real spending cut it never announces.
+- **SEPP limit** — for withdrawals that begin before 59½, compares the first one
+  with the most a series of substantially equal periodic payments could pay
+  (the highest of the three methods in IRS Notice 2022-6, on the IRS tables,
+  which ship with the app), and names whatever in the plan would break the
+  series. An estimate, not tax advice. The age and the interest rate are typed
+  in and never looked up. The PDF carries the verdict without the age, the
+  dollar limit or the end date, because a limit printed beside a balance and a
+  rate can be worked back to an age.
+- **Early access** — draws on an account before its ordinary withdrawals begin,
+  from Roth contributions and then from yearly conversions once each has aged
+  five years. The plan line and every Monte Carlo path step the same ledger
+  (`src/common/helpers/early-access.ts`, which lists what it leaves out).
+  Running short of _reachable_ money is reported apart from running out: the
+  account can be full and the money still waiting.
+- **What the line leaves out** — an Advanced-mode plan that takes money out says
+  so above the chart: that the line assumes the same return every year while
+  Monte Carlo is off, and what a flat withdrawal will buy by the end while
+  Indexed Spending is off.
 - **Monte Carlo simulation** — percentile bands (P10–P90) from randomized
   annual returns, in combined, individual, or rollover modes. Like every tool
   toggle it is Advanced-mode only: leaving basic mode stops the simulation

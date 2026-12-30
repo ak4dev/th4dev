@@ -76,6 +76,10 @@ export interface Lane {
   ending: RolloverAmounts;
   /** Positive monthly withdrawals actually applied, in simulation order */
   withdrawals: number[];
+  /** Positive early draws actually paid, before `withdrawals` begin */
+  earlyDraws: number[];
+  /** Whether the plan takes money out at all, early or ordinarily */
+  draws: boolean;
   /**
    * Span of the Target Value slider, in display units: the ending balance
    * with no fixed withdrawal where the target solves one, and the lane's own
@@ -275,6 +279,12 @@ export function buildLane(
   // receiving lane past it, so the chart, the totals and the Portfolio panel
   // all ran to a year the Years control never showed; buildLanes now declines
   // a roll that would not fit instead, and nothing here outlives the control.
+  const withdrawalStartYear = Math.min(
+    s[key("withdrawalStartYear")] ?? MIN_VALUE,
+    years,
+  );
+  const earlyDraw = s[key("earlyDraw")] ?? MIN_VALUE;
+  const earlyDrawStartYear = s[key("earlyDrawStartYear")] ?? MIN_VALUE;
   const plan: PlanInputs = {
     initialAmount,
     projectedGain: s[key("projectedGain")] ?? DEFAULT_PROJECTED_GAIN,
@@ -302,10 +312,7 @@ export function buildLane(
     contributionStopYear: t.advanced
       ? Math.min(s[key("contributionStopYear")] ?? years, years)
       : undefined,
-    withdrawalStartYear: Math.min(
-      s[key("withdrawalStartYear")] ?? MIN_VALUE,
-      years,
-    ),
+    withdrawalStartYear,
     inflationPct: s.yearlyInflation ?? DEFAULT_INFLATION_RATE,
     annualFeePct: isTool(t, "fees") ? s[key("annualFee")] || 0 : 0,
     rollOver: roll !== undefined,
@@ -324,6 +331,23 @@ export function buildLane(
     // hand-edited import is not a rate, and a rate of nothing is no tax.
     withdrawalTaxPct: isTool(t, "taxes") ? s[key("withdrawalTax")] || 0 : 0,
     spendingKeepsPace: isTool(t, "spendingKeepsPace"),
+    // Absent unless there is a draw and a year to take it in: a conversion on
+    // its own would only pay tax early for money the plan never reaches for,
+    // and early draws that would start once withdrawals have are never taken
+    earlyAccess:
+      isTool(t, "earlyAccess") &&
+      earlyDraw > 0 &&
+      earlyDrawStartYear < withdrawalStartYear
+        ? {
+            monthlyDraw: earlyDraw,
+            startYear: earlyDrawStartYear,
+            rothBasis: Math.min(
+              s[key("rothBasis")] ?? MIN_VALUE,
+              initialAmount,
+            ),
+            annualConversion: s[key("annualConversion")] ?? MIN_VALUE,
+          }
+        : undefined,
   };
   // The plan's one clock, handed down rather than read here: both lanes and
   // every date this panel prints have to agree on which day "today" is.
@@ -334,6 +358,7 @@ export function buildLane(
   const monthlyMatrix = calc.getMonthlyMatrix();
   const ending = endingAmounts(matrix, initialAmount);
   const withdrawals = calc.getWithdrawalSchedule().filter((m) => m > 0);
+  const earlyDraws = calc.getEarlyDrawSchedule().filter((m) => m > 0);
 
   // Targets are stored nominal. The deflator that converts one into display
   // units is this lane's own Fisher factor at its horizon,
@@ -462,6 +487,8 @@ export function buildLane(
     monthlyMatrix,
     ending,
     withdrawals,
+    earlyDraws,
+    draws: withdrawals.length > 0 || earlyDraws.length > 0,
     maxTarget,
     withdrawalMax,
     withdrawalSolveMax,

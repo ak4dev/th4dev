@@ -75,6 +75,20 @@ export const Separator = styled("hr", {
   margin: "14px 0",
 });
 
+/**
+ * Something the reader should weigh before trusting the figures beside it. A
+ * rule down the side rather than a filled box: it sits under a chart it is
+ * qualifying, and is not an error.
+ */
+export const CautionNote = styled("p", {
+  margin: 0,
+  padding: "2px 0 2px 12px",
+  borderLeft: "3px solid $orange",
+  fontSize: "0.8rem",
+  lineHeight: 1.45,
+  color: "$foreground",
+});
+
 export const EmptyMessage = styled("p", {
   fontSize: "0.82rem",
   color: "$comment",

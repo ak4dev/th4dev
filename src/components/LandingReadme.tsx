@@ -40,6 +40,14 @@ const FEATURES: ReadonlyArray<readonly [string, string]> = [
     "the fixed monthly withdrawal becomes a today's-dollars figure that rises with inflation, instead of a flat nominal amount whose purchasing power quietly falls every year.",
   ],
   [
+    "SEPP Limit",
+    "for withdrawals that begin before 59½, compares the first one with the most the IRS's equal-payment rule (a SEPP) could allow and names whatever in the plan would break it. You type your age and the interest rate; nothing is looked up, and the PDF report leaves the age out. An estimate, not tax advice.",
+  ],
+  [
+    "Early Access",
+    "draws on an account before its withdrawals begin, first from Roth contributions and then from yearly conversions once each has aged five years. The info panel says when the reachable money first falls short.",
+  ],
+  [
     "Monte Carlo",
     "P10–P90 percentile bands from randomized annual returns, in combined, individual, or rollover modes. Like every tool toggle it runs in Advanced mode only, so turning Advanced off stops the simulation as well as hiding it. The percentile rows describe the summed portfolio and the depletion rows describe the individual accounts — each row says which.",
   ],
@@ -67,6 +75,7 @@ const STEPS: ReadonlyArray<string> = [
   "Use Target Value to mark a goal for the ending balance: it draws a dashed line on the chart and the info panel reports the first year the plan reaches it. In Advanced mode with fixed withdrawals it also solves the monthly withdrawal that lands on the goal; it never changes the return, the contribution or any other input.",
   "Toggle Inflated for inflation-adjusted numbers and Rollover to roll A into B at A's finish year.",
   "Toggle Portfolio to map the calculated total into a stock allocation model: add symbols, fetch prices, set allocations to 100%, and read the capital preservation schedule.",
+  "Read the notes above the chart: once a plan takes money out, they say what its line leaves out while Monte Carlo or Indexed Spending is off.",
   "Turn on Monte Carlo to see the range of outcomes rather than one line. Read the depletion rows per account, not as a statement about the summed total: they are different pools.",
 ];
 

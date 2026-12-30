@@ -11,6 +11,7 @@ import { styled } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 import {
   MAX_AGE,
+  MIN_AGE,
   MAX_ANNUAL_EXPENSES,
 } from "../../common/constants/app-constants";
 import { calculateFire } from "../../common/helpers/fire-calculator";
@@ -277,7 +278,7 @@ export default function FirePanel({
           label="Current Age"
           value={currentAge}
           onCommit={onCurrentAgeChange}
-          min={18}
+          min={MIN_AGE}
           max={MAX_AGE}
           fallback={30}
         />
@@ -285,7 +286,7 @@ export default function FirePanel({
           label="Retire at Age"
           value={targetRetirementAge}
           onCommit={onTargetRetirementAgeChange}
-          min={18}
+          min={MIN_AGE}
           max={MAX_AGE}
           fallback={65}
         />

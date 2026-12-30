@@ -45,9 +45,24 @@ export interface ProjectionParams {
    * fails to compile instead of drawing a wrong line.
    */
   withdrawalStartYear: number;
+  /**
+   * What early access took out of the account in each month from today, before
+   * those withdrawals begin (InvestmentCalculator.getEarlyOutflowSchedule).
+   * Absent means none.
+   */
+  earlyOutflow?: readonly number[];
   /** Number of years forward to project */
   yearsForward: number;
 }
+
+/** Total taken out early in the first `years` years; whole months only */
+export const drawnEarly = (
+  earlyOutflow: readonly number[],
+  years: number,
+): number =>
+  earlyOutflow
+    .slice(0, Math.floor(years * MONTHS_PER_YEAR))
+    .reduce((sum, amount) => sum + amount, 0);
 
 /* ==================================================
  * Projection Calculator
@@ -63,8 +78,9 @@ export interface ProjectionParams {
  *   shares           = allocationValue / currentPrice
  *   withdrawalShare  = monthlyWithdrawal × (allocationPct / 100)
  *   drawn(y)         = max(0, y - withdrawalStartYear)
- *   requiredPrice(y) = (allocationValue + drawn × 12 × withdrawalShare) / shares
- *                    = currentPrice × (1 + drawn × 12 × withdrawalShare / allocationValue)
+ *   early(y)         = early access's outflow to year y × (allocationPct / 100)
+ *   requiredPrice(y) = (allocationValue + early + drawn × 12 × withdrawalShare) / shares
+ *                    = currentPrice × (1 + (early + drawn × 12 × withdrawalShare) / allocationValue)
  *
  * Before withdrawals begin nothing has been drawn, so the required price is
  * simply today's price: a plan that starts spending in twenty years does not
@@ -82,6 +98,7 @@ export function computePortfolioProjection(
     totalPortfolioValue,
     monthlyWithdrawal,
     withdrawalStartYear,
+    earlyOutflow = [],
     yearsForward,
   } = params;
   const today = new Date();
@@ -107,7 +124,8 @@ export function computePortfolioProjection(
     for (let year = 0; year <= yearsForward; year++) {
       const yearsDrawing = Math.max(0, year - withdrawalStartYear);
       const cumulativeWithdrawals =
-        yearsDrawing * MONTHS_PER_YEAR * monthlyWithdrawalShare;
+        yearsDrawing * MONTHS_PER_YEAR * monthlyWithdrawalShare +
+        drawnEarly(earlyOutflow, year) * (holding.allocationPct / 100);
       const requiredPrice = (allocationValue + cumulativeWithdrawals) / shares;
 
       points.push({
