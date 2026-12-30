@@ -1,5 +1,11 @@
 version: 0.2
 
+env:
+  variables:
+    # The build machine has 3 GB, and left alone Node keeps to half of it, which
+    # is right where linting with type information starts to run out
+    NODE_OPTIONS: --max-old-space-size=2048
+
 phases:
   install:
     runtime-versions:

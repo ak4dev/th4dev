@@ -51,11 +51,12 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
       parserOptions: {
+        // Each project is loaded whole, so one more costs memory: a fifth, for
+        // the browser tests alone, ran the AWS build out of it.
         project: [
           "./tsconfig.app.json",
           "./tsconfig.node.json",
           "./tsconfig.test.json",
-          "./tsconfig.browser.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },

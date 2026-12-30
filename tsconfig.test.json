@@ -5,5 +5,5 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["src/**/__tests__"]
+  "include": ["src/**/__tests__", "browser-tests", "vitest.browser.config.ts"]
 }
