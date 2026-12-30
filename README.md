@@ -166,9 +166,10 @@ same five checks — `lint`, `typecheck`, `format:check`, `test`, `build` — ru
 in CI (`.github/workflows/ci.yml`) and in CodeBuild (`buildspec.yml`).
 
 `npm run test:browser` runs in CI as well, as a job of its own. It covers what
-only a browser can answer: two tabs sharing one saved plan, pasting, what fits on
-a phone, where the keyboard is, and that the app works under the live site's
-content security policy. It downloads nothing and uses the Chrome already
+only a browser can answer: two tabs sharing one saved plan, pasting, an encrypted
+export and back, price lookups, the error screen, what fits on a phone, where the
+keyboard is, and that the app works under the live site's content security policy.
+It downloads nothing and uses the Chrome already
 installed; point `FI_CHROME` at another Chromium to use that instead
 (`FI_CHROME=/usr/bin/chromium npm run test:browser`).
 

@@ -109,7 +109,7 @@ beforeEach(() => {
 describe("resolveMcMode", () => {
   it("is off in basic mode, however the switches are stored", () => {
     // The switch is off screen in basic mode, so a plan left with it on would
-    // keep paying for five hundred simulations nobody can turn off
+    // keep paying for simulations nobody can turn off
     expect(
       resolveMcMode(
         toggles({

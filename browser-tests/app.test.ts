@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   afterAll,
   afterEach,
@@ -301,6 +302,139 @@ describe("replacing a plan", () => {
     await page.getByText("No saved scenarios yet").waitFor();
     await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("button", { name: "Load", exact: true }).waitFor();
+  });
+});
+
+describe("what leaves the browser", () => {
+  it("locks an export, and opens it again only with its password", async () => {
+    await newContext();
+    const page = await open();
+    const amount = box(page, "Investment A Current Amount");
+    await enter(page, "Investment A Current Amount", "77000");
+    await page.getByRole("button", { name: "Export JSON" }).click();
+
+    const dialog = page.getByRole("dialog");
+    const lock = dialog.getByRole("button", { name: "Encrypt & Download" });
+    await box(page, "Password").fill("a made-up password");
+    await box(page, "Confirm password").fill("another one");
+    await lock.click();
+    await dialog.getByText("Passwords don't match.").waitFor();
+    await box(page, "Confirm password").fill("a made-up password");
+    const download = page.waitForEvent("download");
+    await lock.click();
+    const file = await readFile(await (await download).path(), "utf8");
+    expect(file).toContain("th4Encrypted");
+    // Neither the figure nor the name of the box it was typed into
+    expect(file).not.toMatch(/77000|currentAmount/);
+
+    // Nothing was stored, so a fresh start has only the app's own figures
+    await page.goto(`${url}?p=f`);
+    expect(await amount.inputValue()).toBe("$10,000");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "locked.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(file),
+    });
+    const unlock = dialog.getByRole("button", { name: "Decrypt" });
+    await box(page, "Password").fill("not the password");
+    await unlock.click();
+    await dialog.getByText("Incorrect password").waitFor();
+    await box(page, "Password").fill("a made-up password");
+    await unlock.click();
+    await dialog.getByRole("button", { name: "Replace" }).click();
+    expect(await amount.inputValue()).toBe("$77,000");
+  });
+
+  it("asks for prices only from the server it names, and only when told to", async () => {
+    await newContext();
+    await context.route("https://prices.example/**", (route) =>
+      route.fulfill({
+        status: route.request().url().endsWith("BBB") ? 503 : 200,
+        headers: { "access-control-allow-origin": "*" },
+        json: { "Global Quote": { "05. price": "1,234.50" } },
+      }),
+    );
+    const page = await open();
+    await turnOn(page, "Advanced", "Portfolio");
+    await page.keyboard.press("Control+Shift+S");
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .getByLabel("API URL")
+      .fill("https://prices.example/quote?s={symbol}");
+    await dialog.getByLabel("Symbols to add").fill("aaa, bbb");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    expect(trouble).toEqual([]);
+
+    await dialog.getByRole("button", { name: "Fetch", exact: true }).click();
+    // One answers and one does not: the first is used, the second is reported
+    await dialog
+      .getByText(/BBB.*503/)
+      .first()
+      .waitFor();
+    const start = (symbol: string) =>
+      dialog.getByLabel(`${symbol} projection start price`).inputValue();
+    expect(await start("AAA")).toBe("1234.5");
+    expect(await start("BBB")).toBe("");
+    // Everything that left the app is noted there: these two, and no more
+    expect(trouble.splice(0).sort()).toEqual([
+      "contacted https://prices.example/quote?s=AAA",
+      "contacted https://prices.example/quote?s=BBB",
+    ]);
+
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page
+      .getByText("Fetching sends these ticker symbols to prices.example.")
+      .waitFor();
+    await page.getByText("$1,234.50").first().waitFor();
+  });
+});
+
+describe("the error screen", () => {
+  it("hands back a saved plan, and deletes it only on a second yes", async () => {
+    await newContext();
+    const page = await open("");
+    await page.getByRole("switch", { name: "Local storage" }).click();
+    await page.getByRole("button", { name: "Open calculator" }).click();
+    const amount = box(page, "Investment A Current Amount");
+    await enter(page, "Investment A Current Amount", "77000");
+    const saved = () =>
+      page.evaluate(() => localStorage.getItem("th4_app_state"));
+    await expect.poll(saved).toContain("77000");
+
+    /** Makes every render from here on throw, until the page is loaded again */
+    const breakIt = async (width: number) => {
+      await page.evaluate(() => {
+        Object.defineProperty(Intl.NumberFormat.prototype, "format", {
+          get: () => {
+            throw new Error("A made-up failure");
+          },
+        });
+      });
+      // A new size redraws the chart, if nothing has been redrawn already
+      await page.setViewportSize({ width, height: 800 });
+      await page.getByRole("alert").getByText("A made-up failure").waitFor();
+    };
+
+    await breakIt(1000);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download my data" }).click();
+    const rescued = await readFile(await (await download).path(), "utf8");
+    expect(rescued).toBe(await saved());
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect.poll(() => amount.inputValue()).toBe("$77,000");
+
+    await breakIt(900);
+    await page.getByRole("button", { name: "Reset stored data" }).click();
+    expect(await saved()).toContain("77000");
+    await page
+      .getByRole("button", { name: "Delete saved data and reload" })
+      .click();
+    // The front page, as on a first visit, with nothing of the old plan left
+    await page.getByRole("button", { name: "Open calculator" }).click();
+    expect(await amount.inputValue()).toBe("$10,000");
+    expect(await saved()).not.toContain("77000");
+    // That failure was made here. Any other one still fails the test.
+    trouble = trouble.filter((line) => !line.includes("A made-up failure"));
   });
 });
 

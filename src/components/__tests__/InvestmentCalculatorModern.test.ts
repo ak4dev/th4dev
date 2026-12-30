@@ -743,7 +743,7 @@ describe("golden plans render exact figures", () => {
   for (const { fixture, totals, targets, spans, info } of GOLDEN_PLANS) {
     describe(fixture.name, () => {
       // One render per plan: these are pure functions of the fixture, and a
-      // Monte Carlo plan pays for five hundred simulations each time
+      // Monte Carlo plan pays for all of its simulations each time
       const html = renderPlan(fixture);
       // Every failure here says which wiring rule the fixture was holding
       // still, so the number that moved comes with the reason it mattered
@@ -952,9 +952,9 @@ describe("basic mode runs none of the tools its plan has switched on", () => {
 describe("a small but real chance of running out is not rounded to zero", () => {
   /*
    * The same plan as FIXED_WITHDRAWAL_PLAN with lane A drawing $1,000/mo
-   * instead of $2,000: a handful of the 500 paths still fail, so the honest
+   * instead of $2,000: a handful of the paths still fail, so the honest
    * answer is a fraction of a percent rather than the "0%" that reads as
-   * impossible. At $2,000 the same row reads "5%", so the branch is
+   * impossible. At $2,000 the same row reads "6%", so the branch is
    * exercised from both sides.
    */
   const state = normalizeState(FIXED_WITHDRAWAL_PLAN.state);
