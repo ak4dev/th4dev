@@ -156,7 +156,7 @@ const apply = (
   update: Partial<Record<string, number>>,
 ): LaneContext => ({
   ...ctx,
-  sliders: { ...ctx.sliders, ...update } as SliderValues,
+  sliders: { ...ctx.sliders, ...update },
 });
 
 /** The plan's ending balance on the lane's track with the withdrawal set to `w` */

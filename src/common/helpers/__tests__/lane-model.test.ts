@@ -639,7 +639,7 @@ describe("solveLaneTarget", () => {
       // neither neighbouring dollar of withdrawal gets closer to it. And what
       // it wrote is on the control at the next render, which is what the
       // track closing over the stored figure is for
-      const after = rich(update as Partial<SliderValues>);
+      const after = rich(update);
       const miss = Math.abs(after.total - goal);
       for (const neighbour of [solved - 1, solved + 1]) {
         expect(
@@ -657,10 +657,7 @@ describe("solveLaneTarget", () => {
       // can move
       const again = solveLaneTarget(after, goal, toggles);
       expect(again).toEqual({ targetValueA: goal });
-      expect(
-        rich({ ...update, ...again } as Partial<SliderValues>).plan
-          .monthlyWithdrawal,
-      ).toBe(solved);
+      expect(rich({ ...update, ...again }).plan.monthlyWithdrawal).toBe(solved);
     });
 
     it("is capped at the ceiling when the withdrawal cannot spend down to the goal", () => {

@@ -33,8 +33,10 @@ const baseEnvelope = (): EncryptedEnvelope => ({
  * An envelope with fields overridden past the type — exactly what a file on
  * disk can contain once a caller asserts the parsed JSON into the type.
  */
-const craft = (overrides: Record<string, unknown>): EncryptedEnvelope =>
-  ({ ...baseEnvelope(), ...overrides }) as unknown as EncryptedEnvelope;
+const craft = (overrides: Record<string, unknown>): EncryptedEnvelope => ({
+  ...baseEnvelope(),
+  ...overrides,
+});
 
 /** Same, but with a field removed rather than overridden. */
 const withoutField = (field: string): EncryptedEnvelope =>

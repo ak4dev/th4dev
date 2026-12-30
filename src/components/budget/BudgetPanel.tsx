@@ -403,7 +403,7 @@ export default function BudgetPanel({
 
   const handleFinishEdit = (e?: React.FocusEvent<HTMLElement>) => {
     // Focus moving between the two inline inputs is not a commit
-    if (e?.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    if (e?.currentTarget.contains(e.relatedTarget)) return;
     // Escape already cancelled: the blur browsers fire on unmount must not commit
     if (cancelledRef.current) {
       cancelledRef.current = false;

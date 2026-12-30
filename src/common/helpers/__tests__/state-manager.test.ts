@@ -772,7 +772,7 @@ describe("legacy shape migration", () => {
     const result = normalizeState({
       ...legacyState,
       stock: { apiUrl: "https://current.example.com", holdings: [] },
-    } as unknown as TH4State);
+    });
     expect(result.stock.apiUrl).toBe("https://current.example.com");
     expect(result.stock.holdings).toEqual([]);
   });
@@ -1006,7 +1006,7 @@ describe("parseAmountInput", () => {
 describe("a toggle that names a mode is checked against its own list", () => {
   const withToggles = (extra: Record<string, unknown>) => ({
     ...DEFAULT_STATE,
-    toggles: { ...DEFAULT_TOGGLES, ...extra } as TH4State["toggles"],
+    toggles: { ...DEFAULT_TOGGLES, ...extra },
   });
 
   it("accepts every model the engine can actually run", () => {
