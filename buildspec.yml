@@ -43,7 +43,6 @@ artifacts:
   base-directory: dist # Vite's default output folder
   discard-paths: no # keep folder structure inside dist
 
-
 # NOTE: this artifact is a check, not a release. It carries no cache-control
 # metadata, so publishing it straight to the bucket replaces the live files
 # with copies that browsers may go on showing after the next release. The

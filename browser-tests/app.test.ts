@@ -532,7 +532,7 @@ describe("what fits and what shows", () => {
         const focused = look();
         el.blur();
         const resting = look();
-        el.focus({ focusVisible: true } as FocusOptions);
+        el.focus({ focusVisible: true });
         return {
           kind: el.getAttribute("role") ?? el.tagName.toLowerCase(),
           name: el.getAttribute("aria-label") ?? el.textContent.trim(),
