@@ -7,7 +7,7 @@
  * optionally feeds annual expenses into FIRE.
  * ================================================== */
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import * as Icons from "@radix-ui/react-icons";
 import { styled, keyframes } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
@@ -16,6 +16,7 @@ import {
   updateBudgetItem,
   deleteBudgetItem,
   getMonthlyTotal,
+  annualTotalFedByEdit,
   getAnnualTotal,
   getTotalByCategory,
   DEFAULT_CATEGORIES,
@@ -50,7 +51,7 @@ interface BudgetPanelProps {
   items: BudgetItem[];
   /** Setter for budget items */
   setItems: (items: BudgetItem[]) => void;
-  /** Called with the annual total of a non-empty budget whenever it changes (FIRE integration) */
+  /** Called with the annual total of a non-empty budget when the user edits it (FIRE integration) */
   onAnnualTotalChange?: (annual: number) => void;
   /**
    * Callback to set monthly withdrawal to budget total.
@@ -357,34 +358,28 @@ export default function BudgetPanel({
   const pct = (amt: number) => (monthlyTotal ? (amt / monthlyTotal) * 100 : 0);
   const canAdd = items.length < MAX_ITEMS;
 
-  /* --- Fire integration: only a non-empty budget feeds FIRE --- */
-  //
-  // The first run ADOPTS the total without pushing it. prevAnnualRef used to
-  // start at null, so the mount run always looked like a change and wrote the
-  // budget's total over whatever the user had typed into FIRE's own Annual
-  // Expenses box - on every page load, and persisted. The FIRE field was
-  // therefore write-only for anyone with a budget. Only a total that changes
-  // while the panel is open is the user editing the budget, and only that
-  // feeds FIRE.
-  const prevAnnualRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (items.length === 0) {
-      prevAnnualRef.current = null;
-      return;
-    }
-    if (!onAnnualTotalChange || prevAnnualRef.current === annualTotal) return;
-    const adopting = prevAnnualRef.current === null;
-    prevAnnualRef.current = annualTotal;
-    if (adopting) return;
-    onAnnualTotalChange(annualTotal);
-  }, [annualTotal, items.length, onAnnualTotalChange]);
+  /**
+   * Every edit goes through here, and an edit is the ONLY thing that feeds
+   * FIRE's Annual Expenses.
+   *
+   * An effect watching the total could not tell an edit from the other ways a
+   * budget arrives. It had to skip the first total it saw, or it overwrote the
+   * user's own FIRE figure on every page load - which also skipped the first
+   * item of an empty budget - and a loaded scenario still looked like an edit,
+   * so the scenario's saved expenses were replaced as it opened.
+   */
+  const editItems = (next: BudgetItem[]) => {
+    setItems(next);
+    const annual = annualTotalFedByEdit(items, next);
+    if (annual !== undefined) onAnnualTotalChange?.(annual);
+  };
 
   /* --- Handlers --- */
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const name = newName.trim() || newCategory;
-    setItems(
+    editItems(
       addBudgetItem(
         name,
         parseFieldValue(newAmount, AMOUNT_FIELD),
@@ -418,7 +413,7 @@ export default function BudgetPanel({
     if (editingId) {
       const original = items.find((i) => i.id === editingId);
       const name = editName.trim() || original?.name || "";
-      setItems(
+      editItems(
         updateBudgetItem(
           editingId,
           { name, amount: parseFieldValue(editAmount, AMOUNT_FIELD) },
@@ -538,7 +533,7 @@ export default function BudgetPanel({
                   onPointerCancel={() => releaseDrag(item.id)}
                   onBlur={() => releaseDrag(item.id)}
                   onValueChange={([amount]) =>
-                    setItems(updateBudgetItem(item.id, { amount }, items))
+                    editItems(updateBudgetItem(item.id, { amount }, items))
                   }
                 >
                   <SliderTrack size="sm">
@@ -559,7 +554,7 @@ export default function BudgetPanel({
               </>
             )}
             <DeleteButton
-              onClick={() => setItems(deleteBudgetItem(item.id, items))}
+              onClick={() => editItems(deleteBudgetItem(item.id, items))}
               aria-label={`Remove ${item.name}`}
               title="Remove"
             >

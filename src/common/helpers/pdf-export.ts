@@ -39,6 +39,9 @@ const LINE_HEIGHT = 7;
 const SECTION_HEIGHT = LINE_HEIGHT + 2;
 const SECTION_GAP = 4;
 const VALUE_INDENT = 60;
+const VALUE_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2 - VALUE_INDENT;
+/** A wrapped value's own lines sit closer together than two separate rows */
+const WRAPPED_LINE_HEIGHT = 5;
 const HEADER_FONT_SIZE = 18;
 const SECTION_FONT_SIZE = 13;
 const BODY_FONT_SIZE = 10;
@@ -60,13 +63,27 @@ function addSection(doc: jsPDF, title: string, y: number): number {
   return y + SECTION_HEIGHT;
 }
 
+/**
+ * One label and its value, the value wrapped to the column it has.
+ *
+ * jsPDF does not clip or wrap: a value wider than the column simply runs off
+ * the paper, and the withdrawal row of a taxed dynamic policy is half as wide
+ * again as the page has room for. The measuring happens in the body font, so
+ * the font is set before the split rather than after it.
+ */
 function addKeyValue(doc: jsPDF, row: PdfKeyValue, y: number): number {
   doc.setFontSize(BODY_FONT_SIZE);
+  doc.setFont("helvetica", "normal");
+  const lines = doc.splitTextToSize(row.value, VALUE_WIDTH) as string[];
+  const height = LINE_HEIGHT + (lines.length - 1) * WRAPPED_LINE_HEIGHT;
+  y = ensureSpace(doc, y, height);
   doc.setFont("helvetica", "bold");
   doc.text(`${row.label}:`, PAGE_MARGIN, y);
   doc.setFont("helvetica", "normal");
-  doc.text(row.value, PAGE_MARGIN + VALUE_INDENT, y);
-  return y + LINE_HEIGHT;
+  lines.forEach((line, i) => {
+    doc.text(line, PAGE_MARGIN + VALUE_INDENT, y + i * WRAPPED_LINE_HEIGHT);
+  });
+  return y + height;
 }
 
 function addKeyValueSection(
@@ -78,7 +95,7 @@ function addKeyValueSection(
   if (rows.length === 0) return y;
   y = addSection(doc, title, ensureSpace(doc, y, SECTION_HEIGHT + LINE_HEIGHT));
   for (const row of rows) {
-    y = addKeyValue(doc, row, ensureSpace(doc, y, LINE_HEIGHT));
+    y = addKeyValue(doc, row, y);
   }
   return y + SECTION_GAP;
 }

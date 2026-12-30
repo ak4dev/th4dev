@@ -718,9 +718,10 @@ GOLDEN_PLANS.push({
     // Two fixes meeting. Correlating the accounts took this from a
     // $146,165 "floor" to $0 - the floor was a diversification artifact of
     // summing two accounts drawn from unrelated markets - and a P10 pinned
-    // to zero no longer claims "1 in 10 end below" when 36% end with
-    // nothing.
-    "(A+B) 10th Percentile": "$0 (36% end with nothing)",
+    // to zero no longer claims "1 in 10 end below" when 15% end with
+    // nothing. The 15% is the share whose TWO accounts are both empty at the
+    // horizon; it read 36% while it borrowed the either-account figure below.
+    "(A+B) 10th Percentile": "$0 (15% end with nothing)",
     // 36% is still strictly inside max(34, 16) and min(100, 34 + 16): the
     // any-account figure is a union, never a maximum and never a sum. It fell
     // from 45% for the same reason the percentiles moved - the two accounts

@@ -313,7 +313,7 @@ export class InvestmentCalculator {
 
   /**
    * Purchasing power of `nominal` dollars `months` from today: the Fisher
-   * deflator (1 + i)^-t, matching the FIRE panel's real-return formula for
+   * deflator (1 + i)^-t, which the FIRE panel's realReturn divides by for
    * the same inflation slider. Note it is not (1 - i)^t, which understates
    * purchasing power (at 10% over 30 years by 26%).
    */

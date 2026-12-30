@@ -239,15 +239,18 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
   /** Keyboard shortcuts */
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key === "S") {
+      if (!e.ctrlKey || !e.shiftKey) return;
+      // Lowercased: Caps Lock turns Shift+S into "s", which matched nothing
+      const key = e.key.toLowerCase();
+      if (key === "s") {
         e.preventDefault();
         setOverlay((p) => (p === "stock" ? "none" : "stock"));
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "H") {
+      if (key === "h") {
         e.preventDefault();
         setOverlay((p) => (p === "help" ? "none" : "help"));
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "F") {
+      if (key === "f") {
         e.preventDefault();
         setActivePage("f");
       }

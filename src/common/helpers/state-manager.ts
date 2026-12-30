@@ -18,7 +18,7 @@ import { RETURN_MODELS } from "../types/types";
 import type { BudgetItem } from "./budget-manager";
 import type { ScenarioSnapshot } from "./scenario-manager";
 import type { PortfolioHolding } from "../types/portfolio-types";
-import { normalizeStockSymbol } from "./stock-client";
+import { normalizeStockSymbol, usablePrice } from "./stock-client";
 import { themeClasses } from "../../../stitches.config";
 import {
   DEFAULT_THEME,
@@ -437,12 +437,6 @@ function resolveRawStock(raw: TH4State): RawStock {
 /** Narrows an unknown field to its rows; anything that is not an array reads as absent. */
 const toRows = (value: unknown): unknown[] | undefined =>
   Array.isArray(value) ? (value as unknown[]) : undefined;
-
-/** A price is only usable when it is finite and positive; anything else is dropped. */
-const usablePrice = (price: number | undefined): number | undefined =>
-  price !== undefined && Number.isFinite(price) && price > 0
-    ? price
-    : undefined;
 
 /**
  * Clones one validated holding with its symbol normalised and its unusable

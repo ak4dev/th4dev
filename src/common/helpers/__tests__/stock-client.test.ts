@@ -475,6 +475,20 @@ describe("applyFetchedPrices", () => {
     expect(holdings[0].currentPrice).toBeUndefined();
   });
 
+  it("does not lock in a price of zero, and says the quote had none", () => {
+    const zero = [{ symbol: "AAPL", data: { price: 0 } }];
+    const out = applyFetchedPrices(holdings, zero, now);
+    expect(out).toEqual(holdings);
+    expect(describeFetchFailures(zero)).toMatch(/^AAPL: no price/);
+    // The next good quote is then the one that sets the start price
+    const [aapl] = applyFetchedPrices(
+      out,
+      [{ symbol: "AAPL", data: { price: "50" } }],
+      now,
+    );
+    expect(aapl.startPrice).toBe(50);
+  });
+
   it("ignores results for symbols that are not held", () => {
     const out = applyFetchedPrices(
       holdings,

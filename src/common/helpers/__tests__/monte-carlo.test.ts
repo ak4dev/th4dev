@@ -815,6 +815,69 @@ describe("depletion probability", () => {
     expect(rollover.at(-1)?.depletedPct).toBe(1);
   });
 
+  describe("while contributions keep arriving", () => {
+    /** Fails in its seventh year, and is paid $100 a month throughout */
+    const funded = (o: Partial<MonteCarloParams> = {}) =>
+      zeroVol({
+        initialAmount: 100000,
+        projectedGain: 7,
+        monthlyWithdrawal: 1500,
+        monthlyContribution: 100,
+        withdrawalStartYear: 0,
+        yearsOfGrowth: 30,
+        ...o,
+      });
+
+    it("reports the failure the year-end balances hide", () => {
+      // Every year ends holding a deposit, so no checkpoint after the first
+      // empty month reads zero. Read off those balances this was 0%, printed
+      // under the plan line's own row naming the month it ran out.
+      const plan = funded();
+      const calc = new InvestmentCalculator(plan);
+      calc.calculateGrowth();
+      const failed = calc.getDepletedAtMonth()!;
+      const bands = runMonteCarloSimulation(plan);
+      expect(bands.at(-1)!.p50).toBeGreaterThan(0);
+      // The same month in both engines: dry at every checkpoint after it and
+      // at none before
+      expect(bands.map((b) => b.depletedPct)).toEqual(
+        bands.map((b) => (b.months > failed ? 1 : 0)),
+      );
+    });
+
+    it("reports it on the account that failed, in every two-account mode", () => {
+      const saver = zeroVol({ yearsOfGrowth: 30, monthlyWithdrawal: 0 });
+      for (const run of [runCombinedSimulation, runRolloverSimulation]) {
+        const { a, b } = run(funded(), saver).at(-1)!.legDepletion!;
+        expect(a.depletedPct).toBe(1);
+        expect(b.depletedPct).toBe(0);
+      }
+      expect(
+        runIndividualSimulations(funded(), saver).a.at(-1)!.depletedPct,
+      ).toBe(1);
+    });
+
+    it("is barely moved by a contribution that is barely there", () => {
+      // The size of the defect: $100 a month took this from 99% to 0%
+      const risk = (monthlyContribution: number) =>
+        runMonteCarloSimulation(
+          funded({ monthlyContribution, volatility: 18, simCount: 500 }),
+        ).at(-1)!.depletedPct;
+      expect(risk(0) - risk(100)).toBeLessThan(0.05);
+    });
+  });
+
+  it("does not call one empty account the pair ending with nothing", () => {
+    // emptyPct is about the pool the percentiles describe. A is dry here in
+    // every run and the pair still holds B's money in every one of them.
+    const end = runCombinedSimulation(dry(), zeroVol({ yearsOfGrowth: 3 })).at(
+      -1,
+    )!;
+    expect(end.depletedPct).toBe(1);
+    expect(end.emptyPct).toBe(0);
+    expect(runMonteCarloSimulation(dry()).at(-1)!.emptyPct).toBe(1);
+  });
+
   it("counts no ruin when neither leg ever spends", () => {
     // Both lanes only grow, so nothing can run out and the combined figure
     // stays at zero for the whole horizon

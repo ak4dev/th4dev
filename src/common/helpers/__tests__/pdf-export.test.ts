@@ -15,6 +15,7 @@ const { doc } = vi.hoisted(() => ({
     setFontSize: vi.fn(),
     setFont: vi.fn(),
     text: vi.fn(),
+    splitTextToSize: vi.fn((text: string) => [text]),
     addPage: vi.fn(),
     addImage: vi.fn(),
     save: vi.fn(),
@@ -152,6 +153,32 @@ describe("generatePdfReport", () => {
     );
     expect(doc.addPage).toHaveBeenCalledTimes(1);
     expect(headerCall?.[2]).toBe(20);
+  });
+
+  it("wraps a value wider than its column instead of running off the page", async () => {
+    const long = "drawn nominal, held at the ceiling, guardrails indexed";
+    doc.splitTextToSize.mockImplementation((text: string) =>
+      text === long
+        ? ["drawn nominal,", "held at the ceiling,", "etc"]
+        : [text],
+    );
+    await generatePdfReport(
+      report({
+        assumptions: [
+          { label: "Withdrawal (A)", value: long },
+          { label: "Years (A)", value: "30" },
+        ],
+      }),
+    );
+    // A4 less both margins less the label column: 210 - 40 - 60
+    expect(doc.splitTextToSize).toHaveBeenCalledWith(long, 110);
+    const yOf = (text: string) =>
+      doc.text.mock.calls.find((call) => call[0] === text)?.[2] as number;
+    expect(yOf("drawn nominal,")).toBe(yOf("Withdrawal (A):"));
+    expect(yOf("etc")).toBeGreaterThan(yOf("held at the ceiling,"));
+    // ...and the next row starts below the last wrapped line, not on it
+    expect(yOf("Years (A):")).toBeGreaterThan(yOf("etc"));
+    doc.splitTextToSize.mockImplementation((text: string) => [text]);
   });
 
   it("skips the chart when no element is given", async () => {

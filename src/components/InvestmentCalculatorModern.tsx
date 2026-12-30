@@ -11,6 +11,7 @@ import {
   planAnchor,
   toMonths,
 } from "../common/helpers/investment-growth-calculator";
+import { returnAfterFees } from "../common/helpers/fire-calculator";
 import { formatCurrency } from "../common/helpers/format";
 import {
   buildLanes,
@@ -79,6 +80,12 @@ const fadeInUp = keyframes({
   "0%": { opacity: 0, transform: "translateY(6px)" },
   "100%": { opacity: 1, transform: "translateY(0)" },
 });
+/**
+ * Below this the panel is narrower than two switches, or two totals, side by
+ * side. Held to two columns, they pushed every panel past the page's frame.
+ */
+const NARROW = "@media(max-width:480px)";
+
 const Container = styled("div", {
   backgroundColor: "$background",
   color: "$foreground",
@@ -88,6 +95,7 @@ const Container = styled("div", {
   borderRadius: "16px",
   border: "2px solid $cyan",
   transition: "border-color 0.3s ease",
+  [NARROW]: { padding: "12px" },
 });
 const Grid = styled("div", {
   display: "grid",
@@ -100,6 +108,7 @@ const AmountsGrid = styled("div", {
   gridTemplateColumns: "1fr 1fr",
   gap: "24px",
   marginTop: "24px",
+  [NARROW]: { gridTemplateColumns: "1fr", gap: "12px" },
 });
 /**
  * The totals box IS the popover trigger rather than a <div> inside one: a
@@ -159,6 +168,7 @@ const TogglesGrid = styled("div", {
   display: "grid",
   gap: "10px",
   gridTemplateColumns: "repeat(2, minmax(132px, 1fr))",
+  [NARROW]: { gridTemplateColumns: "1fr" },
 });
 
 const ToggleSection = styled("div", {
@@ -383,10 +393,13 @@ const mcRows = (label: string, bands: PercentileBand[]): PdfKeyValue[] => {
       // ten ended with nothing at all. It understated the share by over four
       // times on the plan this was found on - 42.8% ending broke, printed
       // beside a figure that implied 10%. Where the decile boundary has hit
-      // the floor, the honest statement is the measured share itself.
+      // the floor, the honest statement is the measured share itself - of
+      // THIS pool, at the horizon (emptyPct). The depletion figure is not that:
+      // it counts either account having ever run dry, and printed "66% end
+      // with nothing" for a pair whose 25th percentile was $36,000.
       value:
         last.p10 <= 0
-          ? `${formatCurrency(0)} (${Math.round(last.depletedPct * 100)}% end with nothing)`
+          ? `${formatCurrency(0)} (${riskPct(last.emptyPct)} end with nothing)`
           : `${formatCurrency(last.p10)} (1 in 10 end below)`,
     },
   ];
@@ -913,16 +926,15 @@ export default function InvestmentCalculatorModern({
    * faster that they would never reach FIRE and needed to save another
    * $1,215 a month. Weighted by each lane's opening balance, which is what
    * the pot is made of; a pot of nothing has no blend to take, so lane A's
-   * own rate stands in.
+   * own rate stands in. After fees, like the plan line the panel sits under.
    */
   const fireReturn = useMemo(() => {
     const pot = lanes.reduce((sum, l) => sum + l.initialAmount, 0);
+    const kept = (l: Lane) =>
+      returnAfterFees(l.plan.projectedGain, l.plan.annualFeePct);
     return pot > 0
-      ? lanes.reduce(
-          (sum, l) => sum + l.initialAmount * l.plan.projectedGain,
-          0,
-        ) / pot
-      : laneA.plan.projectedGain;
+      ? lanes.reduce((sum, l) => sum + l.initialAmount * kept(l), 0) / pot
+      : kept(laneA);
   }, [lanes, laneA]);
 
   /* ---------------- Portfolio ---------------- */
@@ -1113,6 +1125,7 @@ export default function InvestmentCalculatorModern({
       <InvestmentLineChart
         growthMatrixA={laneA.matrix}
         growthMatrixB={toggles.advanced ? laneB.matrix : undefined}
+        today={today}
         track={laneA.track}
         advanced={toggles.advanced}
         targetValueA={laneA.displayTarget || undefined}

@@ -157,12 +157,21 @@ export function extractQuoteSymbol(data: unknown): string | undefined {
   );
 }
 
-/** Extract a numeric price from a stock quote response. */
+/** A price is only usable when it is finite and positive; anything else is dropped. */
+export const usablePrice = (price: number | undefined): number | undefined =>
+  price !== undefined && Number.isFinite(price) && price > 0
+    ? price
+    : undefined;
+
+/**
+ * Extract a usable price from a stock quote response. Some providers answer a
+ * ticker they do not know with a price of 0 and no error, so a zero has to
+ * read as "no price": stored, it became a start price every later quote beats.
+ */
 export function extractStockPrice(data: unknown): number | undefined {
-  return findQuoteField(data, "price", (raw) => {
-    const value = parseFloat(String(raw));
-    return Number.isNaN(value) ? undefined : value;
-  });
+  return findQuoteField(data, "price", (raw) =>
+    usablePrice(parseFloat(String(raw))),
+  );
 }
 
 /**

@@ -69,7 +69,8 @@ describe("planAssumptions", () => {
     // and the Key Metrics section prints four figures that depend on it. A
     // ruin percentage exported without it cannot be reproduced.
     const r = rows({ advanced: true, monteCarlo: true });
-    expect(r["Volatility (A)"]).toBe("18% σ");
+    // Spelled out: the PDF's standard fonts hold no Greek letters
+    expect(r["Volatility (A)"]).toBe("18% (sigma)");
     expect(r["Return Model"]).toBe("Clustered (bad years arrive in runs)");
     expect(
       rows({ advanced: true, monteCarlo: true, returnModel: "normal" })[

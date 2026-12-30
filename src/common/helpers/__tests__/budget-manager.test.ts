@@ -6,6 +6,7 @@ import {
   getMonthlyTotal,
   getAnnualTotal,
   getTotalByCategory,
+  annualTotalFedByEdit,
   MAX_ITEMS,
   type BudgetItem,
 } from "../budget-manager";
@@ -47,6 +48,32 @@ describe("addBudgetItem", () => {
     expect(() => addBudgetItem("One too many", 100, "Other", existing)).toThrow(
       /Maximum/,
     );
+  });
+});
+
+/* ---------- annualTotalFedByEdit ---------- */
+
+describe("annualTotalFedByEdit", () => {
+  const rent = addBudgetItem("Rent", 1500, "Housing", []);
+
+  it("feeds the very first item of an empty budget", () => {
+    // It used to be swallowed: the panel could not tell the first item from
+    // the first render, and skipped both
+    expect(annualTotalFedByEdit([], rent)).toBe(18000);
+  });
+
+  it("feeds a changed total, and says nothing when the total did not move", () => {
+    const id = rent[0].id;
+    expect(
+      annualTotalFedByEdit(rent, updateBudgetItem(id, { amount: 2000 }, rent)),
+    ).toBe(24000);
+    expect(
+      annualTotalFedByEdit(rent, updateBudgetItem(id, { name: "Flat" }, rent)),
+    ).toBeUndefined();
+  });
+
+  it("does not claim $0 of expenses when the budget is emptied", () => {
+    expect(annualTotalFedByEdit(rent, [])).toBeUndefined();
   });
 });
 

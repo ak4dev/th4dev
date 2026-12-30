@@ -150,6 +150,13 @@ interface InvestmentLineChartProps {
   /** Growth matrix for investment B (optional) */
   growthMatrixB?: LineGraphEntry[];
   /**
+   * The anchor the matrices were simulated against. Required, because the
+   * alternative is a second clock: a tab left open past the end of a month
+   * read a later "today" than its own plan, and every year came out as two
+   * rows a month apart, the lines on one and the cone on the other.
+   */
+  today: Date;
+  /**
    * Which of each entry's two tracks to plot. The matrices carry both, so the
    * Inflated toggle is resolved here, at the view, and not in the engine.
    */
@@ -177,6 +184,7 @@ interface InvestmentLineChartProps {
 export function InvestmentLineChart({
   growthMatrixA,
   growthMatrixB,
+  today,
   track,
   advanced = false,
   targetValueA,
@@ -194,6 +202,7 @@ export function InvestmentLineChart({
     initialA: initialAmountA,
     initialB: initialAmountB,
     bands: { mc: mcBandsA, mcB: mcBandsB },
+    today,
   });
   const activeSeries = MC_SERIES_KEYS.filter((key) =>
     rows.some((row) => row[key] !== undefined),

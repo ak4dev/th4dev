@@ -130,14 +130,27 @@ export interface PercentileBand {
   p75: number;
   p90: number;
   /**
-   * Share of simulated portfolios (0-1) that have been at or below zero at
-   * this checkpoint or any earlier one: the probability the plan has run out
-   * of money by then. It is cumulative, so a path refilled by later
+   * Share of runs (0-1) in which an account has, by this checkpoint, failed to
+   * meet a withdrawal the plan asked it for: the probability the plan has run
+   * out of money by then. It is cumulative, so a run refilled by later
    * contributions keeps counting - having run out is what the figure claims.
-   * It is measured on the portfolio the band describes, so in combined and
-   * rollover mode it is the summed/spliced path, not either leg on its own.
+   * For a portfolio of two accounts it means EITHER of them (see
+   * legDepletion), which is not the same as the sum having reached zero; that
+   * share is `emptyPct`.
    */
   depletedPct: number;
+  /**
+   * Share of runs (0-1) whose balance ON THIS BAND'S OWN POOL is zero at this
+   * checkpoint - the pool p10 to p90 describe, at this instant, and nothing
+   * cumulative about it.
+   *
+   * It exists for the one sentence that needs it: a 10th percentile of $0 is
+   * glossed with how many runs end with nothing, and depletedPct cannot
+   * supply that. One account of two running dry is not the pair ending with
+   * nothing, and an account that ran dry and was funded again has not ended
+   * with nothing either.
+   */
+  emptyPct: number;
   /**
    * The same figure measured on each ACCOUNT separately, present only where
    * the band describes a portfolio built from more than one of them
@@ -218,6 +231,18 @@ interface SimPath {
   nominal: number[];
   /** The same checkpoints in today's dollars */
   real: number[];
+  /**
+   * Whole months from today at which this run first could not fund the
+   * withdrawal it was asked for, or undefined if it always could.
+   *
+   * Recorded month by month, never inferred from the checkpoints above. The
+   * checkpoints are a year apart and a contribution lands every month, so an
+   * account that is empty all year and is still being paid $100 a month closes
+   * every year holding $100: read off the balances, a plan that failed in
+   * month 80 reported a 0% chance of running out, directly beneath the plan
+   * line's own row naming the date it did.
+   */
+  ranOutAt?: number;
 }
 
 /* ---------- RNG ---------- */
@@ -828,6 +853,10 @@ function simulateOnce(
   const inflationFactor = 1 + inflationPct / PERCENTAGE_DIVISOR;
 
   let nominal = initialAmount;
+  // The two halves of InvestmentCalculator's own depletion rule: a run has run
+  // out when it asked for money it did not have, having once had some
+  let hasHeldBalance = false;
+  let ranOutAt: number | undefined;
   let monthlyRate = 0;
   let dynamicMonthly = 0;
   // Per PATH, never hoisted: a clustered draw carries a regime that must
@@ -921,8 +950,12 @@ function simulateOnce(
     // A path can only spend what it holds, exactly as InvestmentCalculator
     // caps its draw: the balance floors at zero instead of going negative and
     // compounding a debt for the rest of the horizon
+    if (nominal > 0) hasHeldBalance = true;
     nominal -= Math.min(requested, Math.max(0, nominal));
-    if (nominal <= 0) nominal = 0;
+    if (nominal <= 0) {
+      nominal = 0;
+      if (requested > 0 && hasHeldBalance) ranOutAt ??= month;
+    }
 
     nominal += nominal * monthlyRate;
 
@@ -948,7 +981,7 @@ function simulateOnce(
     next++;
   }
 
-  return { nominal: nominalTrack, real: realTrack };
+  return { nominal: nominalTrack, real: realTrack, ranOutAt };
 }
 
 function simulatePaths(
@@ -1001,38 +1034,52 @@ export function simulateAll(
 }
 
 /**
+ * Whether a run that failed in month `ranOutAt` has failed by the checkpoint
+ * `months` from today. Strictly before: a failure in month m is recorded while
+ * that month is being simulated, and the first checkpoint that closes it is
+ * m + 1.
+ */
+const hasFailedBy = (ranOutAt: number | undefined, months: number): boolean =>
+  ranOutAt !== undefined && ranOutAt < months;
+
+/**
  * Computes percentile bands from raw simulation paths, dated by `grid` (whole
  * years from today by default).
  *
- * The depletion probability is measured here rather than inside simulateOnce
- * because it is a property of the portfolio the band describes: in combined
- * and rollover mode the paths handed in are already summed or spliced, and a
- * per-leg first-zero month would measure the wrong series. It is cumulative -
- * once a funded path has been seen at or below zero it stays counted - so the
- * figure answers "has this plan run out by now", not "is it empty at this
- * instant". A path that has never held a positive balance has nothing to run
- * out of and is not counted.
+ * The depletion probability is cumulative: it answers "has this plan run out
+ * by now", not "is it empty at this instant", which is `emptyPct`.
+ *
+ * `ranOutAt` is the month each run actually failed, one entry per path, and
+ * every simulated band set passes it: only the engine sees the months between
+ * two checkpoints (see SimPath.ranOutAt). Bare paths carry no such record, so
+ * without it the balances themselves are read - a path that has held money and
+ * is later seen at or below zero has run out, and one that has never held any
+ * has nothing to run out of.
  */
 export function computeBands(
   paths: number[][],
   grid?: number[],
+  ranOutAt?: readonly (number | undefined)[],
 ): PercentileBand[] {
   if (paths.length === 0) return [];
   const checkpoints = paths[0].length;
   const monthsAt = (i: number) => grid?.[i] ?? i * MONTHS_PER_YEAR;
   const ranOut = paths.map(() => false);
-  // A path only counts as "run out" once it has held money to lose. A plan
-  // that starts at zero and is being funded up sits at zero on checkpoint 0
-  // through no failure of its own, and the deterministic engine agrees: it
-  // records a depletion month only when a withdrawal was actually requested.
   const funded = paths.map(() => false);
   const bands: PercentileBand[] = [];
 
   for (let i = 0; i < checkpoints; i++) {
     let depleted = 0;
+    let empty = 0;
     const values = paths.map((run, p) => {
-      if (run[i] > 0) funded[p] = true;
-      else if (funded[p]) ranOut[p] = true;
+      if (run[i] <= 0) empty++;
+      if (ranOutAt) {
+        ranOut[p] = hasFailedBy(ranOutAt[p], monthsAt(i));
+      } else if (run[i] > 0) {
+        funded[p] = true;
+      } else if (funded[p]) {
+        ranOut[p] = true;
+      }
       if (ranOut[p]) depleted++;
       return run[i];
     });
@@ -1046,11 +1093,24 @@ export function computeBands(
       p75: percentile(values, 75),
       p90: percentile(values, 90),
       depletedPct: depleted / values.length,
+      emptyPct: empty / values.length,
     });
   }
 
   return bands;
 }
+
+/** One lane's own band set: its balances on `track`, its failures as recorded */
+const bandsOf = (
+  paths: SimPath[],
+  grid: number[],
+  track: DisplayTrack,
+): PercentileBand[] =>
+  computeBands(
+    tracked(paths, track),
+    grid,
+    paths.map((path) => path.ranOutAt),
+  );
 
 /**
  * Share of runs, per checkpoint, in which ANY leg of a multi-lane portfolio has
@@ -1063,53 +1123,36 @@ export function computeBands(
  * was one the user had not chosen - the panel reported a 0% chance of running
  * out beside a row naming the very date the plan runs out.
  *
- * Each leg carries the same `funded`/`ranOut` gates computeBands applies, so a
- * leg that has never held money has nothing to run out of, and a leg once seen
- * empty stays counted. `until` bounds the checkpoints a leg exists over, for a
- * rollover where one account is absorbed into the other partway along.
+ * Each leg's own SimPath.ranOutAt says when it failed, so a leg once seen to
+ * fail stays counted at every later checkpoint. A rollover needs no special
+ * case: an account is only ever simulated to its own horizon, so one that has
+ * been absorbed into the other can gain no new failure afterwards, and one
+ * that ran dry in its last month is still counted at the checkpoint it rolls.
  */
 function ruinAcrossLegs(
-  legs: { paths: number[][]; until?: number }[],
-  checkpoints: number,
+  legs: SimPath[][],
+  grid: number[],
 ): { any: number[]; perLeg: number[][] } {
-  const runs = legs[0]?.paths.length ?? 0;
+  const runs = legs[0]?.length ?? 0;
   if (runs === 0) {
     return {
-      any: new Array<number>(checkpoints).fill(0),
-      perLeg: legs.map(() => new Array<number>(checkpoints).fill(0)),
+      any: grid.map(() => 0),
+      perLeg: legs.map(() => grid.map(() => 0)),
     };
   }
-  const funded = legs.map(() => new Array<boolean>(runs).fill(false));
-  const ranOut = legs.map(() => new Array<boolean>(runs).fill(false));
-  const any = new Array<number>(checkpoints);
-  const perLeg = legs.map(() => new Array<number>(checkpoints));
-
-  for (let i = 0; i < checkpoints; i++) {
-    let depleted = 0;
-    const legCount = legs.map(() => 0);
-    for (let run = 0; run < runs; run++) {
-      let anyLeg = false;
-      legs.forEach((leg, l) => {
-        if (i < (leg.until ?? checkpoints)) {
-          const value = leg.paths[run][i];
-          if (value > 0) funded[l][run] = true;
-          else if (funded[l][run]) ranOut[l][run] = true;
-        }
-        // Outside the `until` bound on purpose: an account that has already
-        // run dry has run dry for good, and stops being inspected only in the
-        // sense that it can gain no NEW failure after it is absorbed
-        if (ranOut[l][run]) {
-          anyLeg = true;
-          legCount[l]++;
-        }
-      });
-      if (anyLeg) depleted++;
-    }
-    any[i] = depleted / runs;
-    legs.forEach((_, l) => {
-      perLeg[l][i] = legCount[l] / runs;
-    });
-  }
+  const share = (failed: (run: number) => boolean): number => {
+    let count = 0;
+    for (let run = 0; run < runs; run++) if (failed(run)) count++;
+    return count / runs;
+  };
+  const perLeg = legs.map((leg) =>
+    grid.map((months) =>
+      share((run) => hasFailedBy(leg[run].ranOutAt, months)),
+    ),
+  );
+  const any = grid.map((months) =>
+    share((run) => legs.some((leg) => hasFailedBy(leg[run].ranOutAt, months))),
+  );
 
   // `any` is a per-run OR and is deliberately NOT derived from the per-leg
   // shares: max(a, b) <= any <= min(1, a + b), with equality at the lower
@@ -1224,7 +1267,7 @@ export function runCombinedSimulation(
   );
   // Percentiles describe the portfolio; running out is a property of the
   // accounts inside it, so it is measured on the legs (see ruinAcrossLegs)
-  const ruin = ruinAcrossLegs([{ paths: legA }, { paths: legB }], grid.length);
+  const ruin = ruinAcrossLegs([pathsA, pathsB], grid);
   const last = grid[grid.length - 1] ?? 0;
   return withLegRuin(bands, ruin, { a: last, b: last });
 }
@@ -1258,8 +1301,8 @@ export function runIndividualSimulations(
   const pathsA = simulatePaths(paramsA, random, { grid: gridA });
   const pathsB = simulatePaths(paramsB, random, { grid: gridB });
   return {
-    a: computeBands(tracked(pathsA, track), gridA),
-    b: computeBands(tracked(pathsB, track), gridB),
+    a: bandsOf(pathsA, gridA, track),
+    b: bandsOf(pathsB, gridB, track),
   };
 }
 
@@ -1312,20 +1355,7 @@ export function runRolloverSimulation(
   // Until the roll fires the two accounts are separate and either can run dry
   // behind the sum; after it there is one account, and A no longer exists to
   // fail on its own
-  const rollAt = fires
-    ? grid.findIndex((months) => months >= rolloverMonth)
-    : -1;
-  // INCLUSIVE of A's own final checkpoint. `until` is an exclusive bound and
-  // rollAt is the index of the rollover month itself, so stopping at rollAt
-  // skipped the one checkpoint where a spending lane most often first reads
-  // zero: an A that drained during its last year reported 0% ruin here while
-  // the same pair in combined mode reported 100%. A run out at the moment it
-  // rolls has still run out - what B receives is nothing.
-  const untilA = rollAt === -1 ? grid.length : rollAt + 1;
-  const ruin = ruinAcrossLegs(
-    [{ paths: legA, until: untilA }, { paths: legB }],
-    grid.length,
-  );
+  const ruin = ruinAcrossLegs([pathsA, pathsB], grid);
   const last = grid[grid.length - 1] ?? 0;
   return withLegRuin(bands, ruin, {
     // After the roll, A no longer exists to fail on its own, so its figure is
@@ -1337,15 +1367,16 @@ export function runRolloverSimulation(
 }
 
 /**
- * Runs Monte Carlo simulations and returns percentile bands per checkpoint.
- * Convenience wrapper around simulateAll + computeBands.
+ * Runs Monte Carlo simulations of one lane and returns percentile bands per
+ * checkpoint.
  */
 export function runMonteCarloSimulation(
   params: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): PercentileBand[] {
-  return computeBands(
-    simulateAll(params, track),
+  return bandsOf(
+    simulatePaths(params, makeRandom(params.seed)),
     checkpointMonths(params.yearsOfGrowth),
+    track,
   );
 }

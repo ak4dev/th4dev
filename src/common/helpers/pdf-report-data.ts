@@ -286,8 +286,11 @@ export function planAssumptions(
       ...(on("monteCarlo")
         ? [
             {
+              // Spelled out, not "\u03c3": the report is set in one of the PDF
+              // standard fonts, which hold no Greek, and the letter came out
+              // of the renderer as a different character altogether
               label: `Volatility (${id})`,
-              value: `${sliders[laneKey("volatility", id)] ?? DEFAULT_VOLATILITY}% \u03c3`,
+              value: `${sliders[laneKey("volatility", id)] ?? DEFAULT_VOLATILITY}% (sigma)`,
             },
           ]
         : []),

@@ -506,8 +506,13 @@ export function buildLanes(
 } {
   const A = buildLane("A", ctx, today);
   const bYears = ctx.sliders.yearsOfGrowthB ?? DEFAULT_YEARS_OF_GROWTH;
+  // In whole MONTHS, which is the unit both engines step in and the one
+  // runRolloverSimulation tests. Compared as years, a typed 10.04 beside a 10
+  // declined a roll the simulation then carried out, since both are 120
+  // months: the panel said "Not applied" over a cone that had applied it.
   const rolloverApplied =
-    isRollover(ctx.toggles) && A.plan.yearsOfGrowth <= bYears;
+    isRollover(ctx.toggles) &&
+    toMonths(A.plan.yearsOfGrowth) <= toMonths(bYears);
   const roll = rolloverApplied
     ? { amounts: A.ending, year: A.plan.yearsOfGrowth }
     : undefined;

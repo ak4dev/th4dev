@@ -177,6 +177,15 @@ export default function StockModal({
     );
   };
 
+  // Checked on the way out rather than per keystroke, so "0.50" can be typed.
+  // A price of nothing is not a baseline: every target read off it is $0, so
+  // the holding shows as having met it, until a reload drops the price anyway.
+  const dropUnusableStartPrice = (h: PortfolioHolding) => {
+    if (h.startPrice !== undefined && !(h.startPrice > 0)) {
+      setStartPrice(h.symbol, "");
+    }
+  };
+
   const handleFetch = async () => {
     setResults(null);
     const data = await fetchPrices(symbols);
@@ -276,6 +285,7 @@ export default function StockModal({
                       aria-label={`${h.symbol} projection start price`}
                       value={h.startPrice ?? ""}
                       onChange={(e) => setStartPrice(h.symbol, e.target.value)}
+                      onBlur={() => dropUnusableStartPrice(h)}
                       placeholder="—"
                     />
                   </StartPriceRow>

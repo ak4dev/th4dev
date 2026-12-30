@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   calculateFireNumber,
   realReturn,
+  returnAfterFees,
   yearsToFire,
   coastFireNumber,
   monthlySavingsNeeded,
@@ -117,10 +118,15 @@ describe("realReturn", () => {
     expect(realReturn(8, 0)).toBeCloseTo(8, 10);
   });
 
-  it("uses the Fisher relation, not simple subtraction", () => {
-    // (1.08 / 1.025) - 1 = 5.366%
-    expect(realReturn(8, 2.5)).toBeCloseTo(5.366, 3);
-    expect(realReturn(8, 2.5)).toBeLessThan(8 - 2.5);
+  it("divides one month of growth by one month of inflation", () => {
+    // 8% is applied as 0.6667% a month and 2.5% inflation is 0.2060% a month,
+    // so a real month is 1.006667 / 1.002060, or 5.517% as twelve of them
+    expect(realReturn(8, 2.5)).toBeCloseTo(5.517, 3);
+    // Compounded, that is the year the engine lives: 8.30% earned, 2.5% lost
+    expect(Math.pow(1 + realReturn(8, 2.5) / 1200, 12)).toBeCloseTo(
+      Math.pow(1 + 8 / 1200, 12) / 1.025,
+      12,
+    );
   });
 
   it("is negative when inflation exceeds the return", () => {
@@ -209,10 +215,10 @@ describe("monthlySavingsNeeded", () => {
   });
 
   it("needs more than pure saving when the real return is negative", () => {
-    const rate = realReturn(2, 5); // -2.857%
+    const rate = realReturn(2, 5); // -2.877%
     const pureSavings = Math.ceil((1000000 - 100000) / (35 * 12));
     const needed = monthlySavingsNeeded(100000, rate, 1000000, 35);
-    expect(needed).toBe(3635);
+    expect(needed).toBe(3647);
     expect(needed!).toBeGreaterThan(pureSavings);
   });
 
@@ -230,6 +236,29 @@ describe("monthlySavingsNeeded", () => {
 
   it("returns null when target is Infinity", () => {
     expect(monthlySavingsNeeded(100000, 8, Infinity, 30)).toBeNull();
+  });
+});
+
+describe("returnAfterFees", () => {
+  it("is the return itself when there is no fee", () => {
+    expect(returnAfterFees(7)).toBe(7);
+    expect(returnAfterFees(7, 0)).toBe(7);
+  });
+
+  it("compounds to exactly what the engine leaves after charging the fee", () => {
+    const calc = new InvestmentCalculator({
+      initialAmount: 1_000_000,
+      projectedGain: 7,
+      yearsOfGrowth: 1,
+      monthlyContribution: 0,
+      monthlyWithdrawal: 0,
+      withdrawalStartYear: 0,
+      inflationPct: 0,
+      annualFeePct: 1,
+    });
+    expect(
+      Math.floor(1_000_000 * Math.pow(1 + returnAfterFees(7, 1) / 1200, 12)),
+    ).toBe(calc.calculateGrowth().nominal);
   });
 });
 
@@ -349,7 +378,7 @@ describe("calculateFire (combined)", () => {
     it("higher inflation raises the coast number and can clear the coast flag", () => {
       const nominal = calculateFire({ ...inputs, inflationRate: 0 });
       const real = calculateFire({ ...inputs, inflationRate: 2.5 });
-      expect(real.coastFireNumber).toBe(153530);
+      expect(real.coastFireNumber).toBe(145662);
       expect(real.coastFireNumber).toBeGreaterThan(nominal.coastFireNumber);
       expect(real.isCoastFire).toBe(false);
     });
@@ -371,20 +400,20 @@ describe("calculateFire (combined)", () => {
     });
 
     it("a negative real return pushes coast above the FIRE number", () => {
-      // 2% nominal against 5% inflation: realReturn = -2.857%, so growth alone
+      // 2% nominal against 5% inflation: realReturn = -2.877%, so growth alone
       // shrinks the pot and the coast number has to exceed the target
       const result = calculateFire({
         ...inputs,
         annualReturn: 2,
         inflationRate: 5,
       });
-      expect(result.coastFireNumber).toBe(2721525);
+      expect(result.coastFireNumber).toBe(2740769);
       expect(result.coastFireNumber).toBeGreaterThan(result.fireNumber);
       expect(result.isCoastFire).toBe(false);
     });
 
     it("a negative real return can make FIRE unreachable", () => {
-      // $2k/mo at -2.857% asymptotes near $838k, below the $1M target
+      // $2k/mo at -2.877% asymptotes near $832k, below the $1M target
       const result = calculateFire({
         ...inputs,
         annualReturn: 2,
@@ -392,7 +421,7 @@ describe("calculateFire (combined)", () => {
       });
       expect(result.yearsToFire).toBeNull();
       expect(result.fireAge).toBeNull();
-      expect(result.monthlySavingsNeeded).toBe(3635);
+      expect(result.monthlySavingsNeeded).toBe(3647);
     });
   });
 });
@@ -474,6 +503,48 @@ describe("parity with InvestmentCalculator", () => {
         yearEnds.map((target) => yearsToFire(initial, monthly, gain, target)),
       ).toEqual(yearEnds.map((_, index) => index + 1));
     });
+  });
+
+  it("dates a today's-dollars goal in the year the engine reaches it", () => {
+    // The figure under a chart has to agree with the chart. Real return used
+    // to divide two annual rates that do not compound alike, and at 7% and
+    // 2.5% this read 37 years for a goal the plan line crosses in year 36.
+    for (const [gain, inflation] of [
+      [7, 2.5],
+      [10, 2.5],
+      [10, 4],
+    ]) {
+      const calc = new InvestmentCalculator(
+        engineProps({
+          initialAmount: 200000,
+          projectedGain: gain,
+          yearsOfGrowth: 60,
+          monthlyContribution: 0,
+          inflationPct: inflation,
+        }),
+      );
+      calc.calculateGrowth();
+      const reached = calc.getGrowthMatrix().findIndex((e) => e.real >= 1e6);
+      expect(
+        yearsToFire(200000, 0, realReturn(gain, inflation), 1e6),
+        `${gain}% against ${inflation}%`,
+      ).toBe(reached + 1);
+    }
+  });
+
+  it("a Coast FIRE Number, left alone, grows to the FIRE Number", () => {
+    // Its definition. It overshot by $45,878 on this plan.
+    const coast = coastFireNumber(1e6, realReturn(7, 2.5), 35);
+    const end = new InvestmentCalculator(
+      engineProps({
+        initialAmount: coast,
+        projectedGain: 7,
+        yearsOfGrowth: 35,
+        monthlyContribution: 0,
+        inflationPct: 2.5,
+      }),
+    ).calculateGrowth();
+    expect(Math.abs(end.real - 1e6)).toBeLessThan(10);
   });
 
   it("monthlySavingsNeeded funds the engine to the target", () => {

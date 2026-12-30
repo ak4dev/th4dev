@@ -9,6 +9,8 @@ import {
   targetSolvesWithdrawal,
   type LaneContext,
 } from "../lane-model";
+import { toMcParams } from "../lane-monte-carlo";
+import { runRolloverSimulation } from "../monte-carlo";
 import { noWithdrawalBalance } from "../solve-for-target";
 import {
   DEFAULT_INPUTS,
@@ -415,6 +417,23 @@ describe("buildLanes", () => {
     expect(B.plan.yearOfRollover).toBeUndefined();
     // B's horizon is still the one its own Years slider describes
     expect(B.plan.yearsOfGrowth).toBe(10);
+  });
+
+  it("decides in whole months, the unit both engines step in", () => {
+    // 10.04 years and 10 years are both 120 months. Compared as years the
+    // screen said "Not applied" while the simulation, which compares months,
+    // rolled A into B and drew the cone for it.
+    const { A, B, rolloverApplied } = rolling(10.04, 10);
+    expect(rolloverApplied).toBe(true);
+    const settings = { volatility: 0, seed: 1, returnModel: "normal" } as const;
+    expect(
+      runRolloverSimulation(
+        toMcParams(A, settings),
+        toMcParams(B, settings),
+      ).at(-1)!.p50,
+    ).toBe(B.total);
+    // One month more really does outlive B
+    expect(rolling(10.1, 10).rolloverApplied).toBe(false);
   });
 
   it("leaves B exactly where rollover-off leaves it when the roll is declined", () => {

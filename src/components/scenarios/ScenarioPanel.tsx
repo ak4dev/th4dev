@@ -6,7 +6,7 @@
  * configuration.
  * ================================================== */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { styled } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 import type { TH4State } from "../../common/types/types";
@@ -19,6 +19,7 @@ import {
   type ScenarioSnapshot,
 } from "../../common/helpers/scenario-manager";
 import { formatCurrency, parseAmountInput } from "../../common/helpers/format";
+import { numericFieldKeyAction } from "../../common/helpers/numeric-field";
 import {
   PanelContainer,
   PanelTitle,
@@ -134,13 +135,17 @@ export default function ScenarioPanel({
     setNewName("");
   };
 
+  /** Set by Escape so the blur a browser fires on unmount cannot commit */
+  const cancelledRef = useRef(false);
+
   const startRename = (scenario: ScenarioSnapshot) => {
+    cancelledRef.current = false;
     setEditingId(scenario.id);
     setEditName(scenario.name);
   };
 
   const finishRename = () => {
-    if (editingId && editName.trim()) {
+    if (!cancelledRef.current && editingId && editName.trim()) {
       setScenarios(renameScenario(editingId, editName.trim(), scenarios));
     }
     setEditingId(null);
@@ -186,8 +191,13 @@ export default function ScenarioPanel({
                   <Input
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && finishRename()}
+                    onKeyDown={(e) => {
+                      const action = numericFieldKeyAction(e.key);
+                      if (action === "revert") cancelledRef.current = true;
+                      if (action !== "ignore") finishRename();
+                    }}
                     onBlur={finishRename}
+                    aria-label={`Rename ${s.name}`}
                     autoFocus
                     maxLength={60}
                     css={{ marginRight: "8px" }}

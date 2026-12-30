@@ -7,8 +7,8 @@
  * Dollar convention: the FIRE Number is expressed in
  * today's dollars (annualExpenses / SWR), so every
  * growth-based metric in calculateFire compounds at the
- * REAL return ((1 + nominal) / (1 + inflation) - 1) and
- * monthlySavings is treated as constant in today's dollars.
+ * REAL return (see realReturn) and monthlySavings is
+ * treated as constant in today's dollars.
  * The standalone helpers below are rate-agnostic: they
  * compound at whatever rate they are given.
  *
@@ -48,7 +48,10 @@ export interface FireInputs {
    * PlanInputs.monthlyContribution, summed.
    */
   monthlySavings: number;
-  /** Nominal annual expected return as a percentage (e.g. 10 = 10%); PlanInputs.projectedGain */
+  /**
+   * Nominal annual expected return as a percentage (e.g. 10 = 10%):
+   * PlanInputs.projectedGain, less the plan's fee (see returnAfterFees)
+   */
   annualReturn: number;
   /**
    * Annual inflation rate as a percentage; converts annualReturn to a real
@@ -108,24 +111,58 @@ export function calculateFireNumber(
   return Math.round(annualExpenses / (safeWithdrawalRate / PERCENTAGE_DIVISOR));
 }
 
+/** One month's growth factor under an annual rate applied as rate / 12 */
+const monthlyFactor = (annualPct: number): number =>
+  1 + annualPct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
+
+/** The annual rate, in percent, whose rate / 12 is this monthly factor */
+const annualRate = (factor: number): number =>
+  (factor - 1) * MONTHS_PER_YEAR * PERCENTAGE_DIVISOR;
+
 /**
- * Converts a nominal annual return into a real (inflation-adjusted)
- * return, both as percentages: ((1 + r) / (1 + i) - 1) * 100.
+ * Converts a nominal annual return into a real (inflation-adjusted) one, both
+ * as percentages, and both in the unit every helper below compounds in: an
+ * annual rate applied as twelve months of rate / 12.
  *
- * Its two arguments are PlanInputs.projectedGain and PlanInputs.inflationPct.
- * Every helper below it is rate-agnostic and is handed THIS result, not the
- * plan's own gain, which is why they keep the neutral `annualReturn` name.
+ * Inflation is NOT in that unit. InvestmentCalculator deflates by (1 + i)^-t,
+ * so a year at 2.5% costs exactly 2.5%, while a year at 8% earns 8.30%. The
+ * division therefore has to happen on one month of each. Dividing the two
+ * annual figures instead, (1 + r) / (1 + i) - 1, and compounding the answer
+ * monthly read 8% as earning 8.00% on one side of the sum and monthly on the
+ * other, so this panel sat behind the chart above it: at 7% and 2.5% it dated
+ * a goal a year later than the plan reached it, and its Coast FIRE Number
+ * overshot the goal it is defined to land on by 5%.
+ *
+ * Its two arguments are PlanInputs.projectedGain (after fees) and
+ * PlanInputs.inflationPct. Every helper below it is rate-agnostic and is
+ * handed THIS result, not the plan's own gain, which is why they keep the
+ * neutral `annualReturn` name.
  */
 export function realReturn(
   annualReturn: number,
   inflationRate: number,
 ): number {
-  return (
-    ((1 + annualReturn / PERCENTAGE_DIVISOR) /
-      (1 + inflationRate / PERCENTAGE_DIVISOR) -
-      1) *
-    PERCENTAGE_DIVISOR
+  if (!inflationRate) return annualReturn;
+  return annualRate(
+    monthlyFactor(annualReturn) /
+      Math.pow(1 + inflationRate / PERCENTAGE_DIVISOR, 1 / MONTHS_PER_YEAR),
   );
+}
+
+/**
+ * The return a plan keeps after its annual fee, both as percentages, charged
+ * the way InvestmentCalculator charges it: monthly, on the grown balance.
+ *
+ * Without this the FIRE panel compounded the gross return whatever the Fees
+ * tool was set to, so switching on a 1% fee moved the chart and left the
+ * retirement date beside it where it was.
+ */
+export function returnAfterFees(
+  annualReturn: number,
+  annualFeePct = 0,
+): number {
+  if (!annualFeePct) return annualReturn;
+  return annualRate(monthlyFactor(annualReturn) * monthlyFactor(-annualFeePct));
 }
 
 /**

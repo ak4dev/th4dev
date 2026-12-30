@@ -11,6 +11,7 @@ import {
   sanitizeNumericText,
   type NumericFieldPolicy,
 } from "../../common/helpers/numeric-field";
+import { formatCurrency } from "../../common/helpers/format";
 import { computePortfolioProjection } from "../../common/helpers/portfolio-projection";
 import { validateStockUrlTemplate } from "../../common/helpers/stock-client";
 import type { PortfolioHolding } from "../../common/types/portfolio-types";
@@ -380,10 +381,10 @@ export default function PortfolioPanel({
       <PortfolioValueRow>
         <PortfolioLabel>Total Portfolio Value</PortfolioLabel>
         <PortfolioValueValue aria-live="polite">
-          ${Math.max(0, active.portfolioValue).toLocaleString("en-US")}
+          {formatCurrency(Math.max(0, active.portfolioValue))}
         </PortfolioValueValue>
         <PortfolioMeta>
-          · Monthly withdrawal: ${active.monthlyWithdrawal.toLocaleString()} ·
+          · Monthly withdrawal: {formatCurrency(active.monthlyWithdrawal)} ·
           Horizon: {active.years} yrs
         </PortfolioMeta>
       </PortfolioValueRow>

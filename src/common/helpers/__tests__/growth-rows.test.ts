@@ -46,6 +46,7 @@ const band = (
   p75: value + 10,
   p90: value + 20,
   depletedPct,
+  emptyPct: depletedPct,
 });
 
 /** A matrix in the calculator's convention: entry k = balance at the end of year k+1 */

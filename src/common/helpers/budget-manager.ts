@@ -86,6 +86,22 @@ export function getAnnualTotal(items: BudgetItem[]): number {
   return getMonthlyTotal(items) * MONTHS_PER_YEAR;
 }
 
+/**
+ * What an edit from `before` to `after` should write into FIRE's Annual
+ * Expenses: the new annual total, or undefined when there is nothing to say.
+ *
+ * An emptied budget says nothing rather than $0: deleting the last item is not
+ * a claim to be able to live on nothing.
+ */
+export function annualTotalFedByEdit(
+  before: BudgetItem[],
+  after: BudgetItem[],
+): number | undefined {
+  if (after.length === 0) return undefined;
+  const annual = getAnnualTotal(after);
+  return annual === getAnnualTotal(before) ? undefined : annual;
+}
+
 export function getTotalByCategory(items: BudgetItem[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const item of items) {
