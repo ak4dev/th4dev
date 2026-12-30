@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { solveForTarget, noWithdrawalBalance } from "../solve-for-target";
-import type { TargetSolution } from "../solve-for-target";
 import { InvestmentCalculator } from "../investment-growth-calculator";
 import { MAX_MONTHLY_WITHDRAWAL } from "../../constants/app-constants";
 import type {
@@ -26,11 +25,13 @@ const finalValue = (
   track: DisplayTrack = "nominal",
 ) => new InvestmentCalculator(props).calculateGrowth()[track];
 
-/** The withdrawal a solution leaves the plan with */
-const withdrawalOf = (
-  props: InvestmentCalculatorProps,
-  solution: TargetSolution,
-) => solution.monthlyWithdrawal ?? props.monthlyWithdrawal;
+/** What a solve moved, and where the plan ends with it */
+interface Outcome {
+  /** The withdrawal the solver returned; undefined when it moved nothing */
+  monthlyWithdrawal: number | undefined;
+  /** Ending balance of the plan that withdrawal leaves behind */
+  achieved: number;
+}
 
 /**
  * Asserts the solution is step-optimal: moving the withdrawal one dollar
@@ -43,11 +44,11 @@ const withdrawalOf = (
 const expectStepOptimal = (
   props: InvestmentCalculatorProps,
   target: number,
-  solution: TargetSolution,
+  { monthlyWithdrawal }: Pick<Outcome, "monthlyWithdrawal">,
   track: DisplayTrack = "nominal",
   max = MAX_MONTHLY_WITHDRAWAL,
 ): number[] => {
-  const value = withdrawalOf(props, solution);
+  const value = monthlyWithdrawal ?? props.monthlyWithdrawal;
   const at = (monthlyWithdrawal: number) =>
     finalValue({ ...props, monthlyWithdrawal }, track);
   const miss = Math.abs(at(value) - target);
@@ -61,20 +62,24 @@ const expectStepOptimal = (
   return neighbours;
 };
 
-/** Solves, then re-runs the calculator with the returned withdrawal merged in */
-const roundTrip = (
+/** Solves, then runs the calculator with the returned withdrawal merged in */
+const solve = (
   props: InvestmentCalculatorProps,
   target: number,
   track: DisplayTrack = "nominal",
   max?: number,
-) => {
-  const solution = solveForTarget(props, target, track, max);
-  const rerun = finalValue(
-    { ...props, monthlyWithdrawal: withdrawalOf(props, solution) },
-    track,
-  );
-  expect(rerun).toBe(solution.achieved);
-  return solution;
+): Outcome => {
+  const monthlyWithdrawal = solveForTarget(props, target, track, max);
+  return {
+    monthlyWithdrawal,
+    achieved: finalValue(
+      {
+        ...props,
+        monthlyWithdrawal: monthlyWithdrawal ?? props.monthlyWithdrawal,
+      },
+      track,
+    ),
+  };
 };
 
 beforeAll(() => {
@@ -96,38 +101,22 @@ describe("solveForTarget - the withdrawal is the only lever", () => {
 
   it("raises the withdrawal for a target below the projection", () => {
     const target = Math.floor(finalValue(advanced) * 0.7);
-    const solution = roundTrip(advanced, target);
+    const solution = solve(advanced, target);
 
     expect(solution.monthlyWithdrawal).toBeGreaterThan(
       advanced.monthlyWithdrawal,
     );
     expect(Number.isInteger(solution.monthlyWithdrawal)).toBe(true);
-    expect(solution.capped).toBe(false);
     expect(expectStepOptimal(advanced, target, solution)).toHaveLength(2);
   });
 
   it("cuts the withdrawal for a target above the projection", () => {
     const target = Math.floor(noWithdrawal * 0.95);
-    const solution = roundTrip(advanced, target);
+    const solution = solve(advanced, target);
 
     expect(solution.monthlyWithdrawal).toBeLessThan(advanced.monthlyWithdrawal);
     expect(solution.monthlyWithdrawal).toBeGreaterThan(0);
-    expect(solution.capped).toBe(false);
     expect(expectStepOptimal(advanced, target, solution)).toHaveLength(2);
-  });
-
-  it("returns the withdrawal and nothing else the plan could be changed by", () => {
-    // The whole contract in one assertion: a solution carries no return, no
-    // contribution, no horizon - only the withdrawal, the balance it reaches
-    // and whether it capped. A lever added here is a lever the hub would
-    // write into the user's sliders.
-    const target = Math.floor(finalValue(advanced) * 0.7);
-    const solution = solveForTarget(advanced, target, "nominal");
-    expect(Object.keys(solution).sort()).toEqual([
-      "achieved",
-      "capped",
-      "monthlyWithdrawal",
-    ]);
   });
 
   it("solves against the inflation-adjusted balance when asked", () => {
@@ -136,10 +125,9 @@ describe("solveForTarget - the withdrawal is the only lever", () => {
       inflationPct: 2.5,
     });
     const target = Math.floor(finalValue(inflating, "real") * 0.6);
-    const solution = roundTrip(inflating, target, "real");
+    const solution = solve(inflating, target, "real");
 
     expect(solution.monthlyWithdrawal).toBeGreaterThan(0);
-    expect(solution.capped).toBe(false);
     expect(expectStepOptimal(inflating, target, solution, "real")).toHaveLength(
       2,
     );
@@ -153,12 +141,11 @@ describe("solveForTarget - the withdrawal is the only lever", () => {
       withdrawalStartYear: 2.5,
     });
     const target = Math.floor(finalValue(partial) * 0.8);
-    const solution = roundTrip(partial, target);
+    const solution = solve(partial, target);
 
     expect(solution.monthlyWithdrawal).toBeGreaterThan(
       partial.monthlyWithdrawal,
     );
-    expect(solution.capped).toBe(false);
     expect(expectStepOptimal(partial, target, solution)).toHaveLength(2);
   });
 
@@ -168,13 +155,12 @@ describe("solveForTarget - the withdrawal is the only lever", () => {
     const rich = makeProps({ initialAmount: 3_000_000, yearsOfGrowth: 20 });
     const target = finalValue({ ...rich, monthlyWithdrawal: 15_000 });
 
-    const wide = roundTrip(rich, target, "nominal", 25_000);
+    const wide = solve(rich, target, "nominal", 25_000);
     expect(wide.monthlyWithdrawal).toBe(15_000);
-    expect(wide.capped).toBe(false);
 
-    const narrow = roundTrip(rich, target);
+    const narrow = solve(rich, target);
     expect(narrow.monthlyWithdrawal).toBe(MAX_MONTHLY_WITHDRAWAL);
-    expect(narrow.capped).toBe(true);
+    expect(narrow.achieved).toBeGreaterThan(target);
   });
 });
 
@@ -186,29 +172,25 @@ describe("solveForTarget - a target the withdrawal cannot reach", () => {
   });
   const noWithdrawal = finalValue({ ...advanced, monthlyWithdrawal: 0 });
 
-  it("zeroes the withdrawal and reports capped above the no-withdrawal balance", () => {
-    const solution = roundTrip(advanced, noWithdrawal + 1_000_000);
+  it("zeroes the withdrawal for a goal above the no-withdrawal balance", () => {
+    const solution = solve(advanced, noWithdrawal + 1_000_000);
 
     expect(solution.monthlyWithdrawal).toBe(0);
-    expect(solution.capped).toBe(true);
-    // The plan reaches its best, and the goal is reported as missed rather
-    // than being replaced by that best
+    // The plan reaches its best, and nothing pretends that is the goal
     expect(solution.achieved).toBe(noWithdrawal);
   });
 
-  it("pins the withdrawal at the ceiling and reports capped below its reach", () => {
+  it("pins the withdrawal at the ceiling for a goal below its reach", () => {
     const rich = makeProps({ initialAmount: 10_000_000 });
-    const solution = roundTrip(rich, 1000);
+    const solution = solve(rich, 1000);
 
     expect(solution.monthlyWithdrawal).toBe(MAX_MONTHLY_WITHDRAWAL);
-    expect(solution.capped).toBe(true);
     expect(solution.achieved).toBeGreaterThan(1000);
   });
 
-  it("does not report capped when a bound lands exactly on the target", () => {
-    const solution = roundTrip(advanced, noWithdrawal);
+  it("takes a bound that lands exactly on the target", () => {
+    const solution = solve(advanced, noWithdrawal);
     expect(solution.monthlyWithdrawal).toBe(0);
-    expect(solution.capped).toBe(false);
     expect(solution.achieved).toBe(noWithdrawal);
   });
 
@@ -225,24 +207,18 @@ describe("solveForTarget - a target the withdrawal cannot reach", () => {
     ).toBe(base);
 
     for (const target of [Math.floor(base * 0.5), Math.floor(base * 1.5)]) {
-      const solution = solveForTarget(inert, target, "nominal");
+      const solution = solve(inert, target);
       // The slider stays where the user left it: moving it changes nothing
       // about the outcome, and the goal is simply out of reach
       expect(solution.monthlyWithdrawal).toBeUndefined();
-      expect(solution.capped).toBe(true);
       expect(solution.achieved).toBe(base);
     }
   });
 
   it("does not move a withdrawal already sitting on the helpful bound", () => {
     const unspent = makeProps({ monthlyContribution: 300 });
-    const solution = solveForTarget(
-      unspent,
-      finalValue(unspent) * 2,
-      "nominal",
-    );
+    const solution = solve(unspent, finalValue(unspent) * 2);
     expect(solution.monthlyWithdrawal).toBeUndefined();
-    expect(solution.capped).toBe(true);
   });
 });
 
@@ -253,22 +229,23 @@ describe("solveForTarget - cleared and degenerate targets", () => {
   });
 
   it("moves nothing for a target of 0", () => {
-    const solution = solveForTarget(advanced, 0, "nominal");
-    expect(solution).toEqual({ achieved: finalValue(advanced), capped: false });
+    const solution = solve(advanced, 0);
+    expect(solution).toEqual({
+      monthlyWithdrawal: undefined,
+      achieved: finalValue(advanced),
+    });
   });
 
   it("moves nothing for a negative or non-numeric target", () => {
     for (const target of [-5000, NaN, Infinity]) {
-      const solution = solveForTarget(advanced, target, "nominal");
+      const solution = solve(advanced, target);
       expect(solution.monthlyWithdrawal).toBeUndefined();
-      expect(solution.capped).toBe(false);
     }
   });
 
   it("moves nothing when the projection already sits on the target", () => {
-    const solution = solveForTarget(advanced, finalValue(advanced), "nominal");
+    const solution = solve(advanced, finalValue(advanced));
     expect(solution.monthlyWithdrawal).toBeUndefined();
-    expect(solution.capped).toBe(false);
   });
 });
 
@@ -289,21 +266,19 @@ describe("solveForTarget - a plan that runs dry", () => {
   it("converges against the floored balance instead of a negative one", () => {
     expect(finalValue(draining)).toBe(0);
     const target = 5000;
-    const solution = roundTrip(draining, target);
+    const solution = solve(draining, target);
 
     // A small withdrawal leaves $5,000 of a $10,000 pot after 30 years of
     // growth, so the solve lands rather than capping
     expect(solution.monthlyWithdrawal).toBeGreaterThan(0);
     expect(solution.monthlyWithdrawal).toBeLessThan(MAX_MONTHLY_WITHDRAWAL);
-    expect(solution.capped).toBe(false);
     expect(expectStepOptimal(draining, target, solution)).toHaveLength(2);
   });
 
-  it("still caps honestly above the no-withdrawal balance", () => {
+  it("still stops at 0 above the no-withdrawal balance", () => {
     const ceiling = noWithdrawalBalance(draining, "nominal");
-    const solution = roundTrip(draining, ceiling + 1_000_000);
+    const solution = solve(draining, ceiling + 1_000_000);
     expect(solution.monthlyWithdrawal).toBe(0);
-    expect(solution.capped).toBe(true);
     expect(solution.achieved).toBe(ceiling);
   });
 });
@@ -319,7 +294,7 @@ describe("solveForTarget - what step optimality can claim", () => {
       withdrawalStartYear: 2,
     });
     const target = Math.floor(finalValue(spending) * 0.7);
-    const solution = solveForTarget(spending, target, "nominal");
+    const solution = solve(spending, target);
     const committed = solution.monthlyWithdrawal as number;
 
     expect(expectStepOptimal(spending, target, solution)).toEqual([
@@ -341,7 +316,7 @@ describe("solveForTarget - what step optimality can claim", () => {
     // Solving for exactly the no-withdrawal balance bisects onto 0, where
     // there is no dollar below to compare against
     const unspent = finalValue({ ...advanced, monthlyWithdrawal: 0 });
-    const atFloor = solveForTarget(advanced, unspent, "nominal");
+    const atFloor = solve(advanced, unspent);
     expect(atFloor.monthlyWithdrawal).toBe(0);
     expect(expectStepOptimal(advanced, unspent, atFloor)).toEqual([1]);
   });
@@ -381,9 +356,8 @@ describe("noWithdrawalBalance", () => {
 
   it("agrees with a solve at the very top of the range", () => {
     const ceiling = noWithdrawalBalance(advanced, "nominal");
-    const solution = solveForTarget(advanced, ceiling, "nominal");
+    const solution = solve(advanced, ceiling);
     expect(solution.monthlyWithdrawal).toBe(0);
-    expect(solution.capped).toBe(false);
     expect(solution.achieved).toBe(ceiling);
   });
 

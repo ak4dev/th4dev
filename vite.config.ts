@@ -27,7 +27,15 @@ export default defineConfig({
       : []),
   ],
   server: {
-    host: true,
+    /*
+     * This machine only. A dev server the network can reach is one that every
+     * Vite flaw reaches too, up to running code here (CVE-2026-140097). To
+     * open the app on a phone, ask for it once: `npm run dev -- --host`.
+     *
+     * The TLS flow names 127.0.0.1 because that is where /etc/hosts sends
+     * `local.dev`; "localhost" can mean ::1 alone.
+     */
+    host: httpsDev ? "127.0.0.1" : "localhost",
   },
   resolve: {
     dedupe: ["react", "react-dom"], // <- ensures only one React instance

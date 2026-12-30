@@ -892,7 +892,7 @@ describe("rollover", () => {
     ).toBe(4545);
   });
 
-  it("rolls in the nominal figure and re-derives the real value", () => {
+  it("deflates a rolled-in balance once, for its own elapsed time", () => {
     // A: 10 000 at 0% for 10 years with 10% inflation
     // → 10 000 / 1.1^10 = 3855 inflation-adjusted
     const a = new InvestmentCalculator(
@@ -909,7 +909,7 @@ describe("rollover", () => {
         yearsOfGrowth: 10,
         inflationPct: 10,
         rollOver: true,
-        investmentToRoll: { nominal, inflationAdjusted },
+        investmentToRoll: nominal,
         yearOfRollover: 10,
       }),
     );

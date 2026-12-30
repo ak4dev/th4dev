@@ -5,7 +5,7 @@ import {
   buildChartRows,
   buildTableRows,
   displayTrack,
-  endingAmounts,
+  endingBalance,
 } from "../growth-rows";
 import { InvestmentCalculator } from "../investment-growth-calculator";
 import type { LineGraphEntry } from "../../types/types";
@@ -424,7 +424,7 @@ describe("displayTrack", () => {
   });
 });
 
-describe("endingAmounts", () => {
+describe("endingBalance", () => {
   const laneProps = (initialAmount: number, yearsOfGrowth: number) => ({
     initialAmount,
     projectedGain: 10,
@@ -435,12 +435,9 @@ describe("endingAmounts", () => {
     inflationPct: 0,
   });
 
-  it("reads each track off the last entry, whatever is on screen", () => {
+  it("is the last entry's nominal balance, whatever is on screen", () => {
     const matrix = [entry(addYears(TODAY, 1), 16453, 14496)];
-    expect(endingAmounts(matrix, 10000)).toEqual({
-      nominal: 16453,
-      inflationAdjusted: 14496,
-    });
+    expect(endingBalance(matrix, 10000)).toBe(16453);
   });
 
   it("rolls a 0-year lane's starting balance into the receiving lane", () => {
@@ -449,8 +446,8 @@ describe("endingAmounts", () => {
     // A 0-year horizon simulates no chunks, so there is no matrix to read
     expect(laneA.getGrowthMatrix()).toHaveLength(0);
 
-    const ending = endingAmounts(laneA.getGrowthMatrix(), 50000);
-    expect(ending).toEqual({ nominal: 50000, inflationAdjusted: 50000 });
+    const ending = endingBalance(laneA.getGrowthMatrix(), 50000);
+    expect(ending).toBe(50000);
 
     const laneB = new InvestmentCalculator({
       ...laneProps(20000, 5),

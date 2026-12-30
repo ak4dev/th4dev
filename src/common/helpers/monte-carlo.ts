@@ -174,23 +174,15 @@ export interface PercentileBand {
   legDepletion?: LegDepletion;
 }
 
-/** One account's cumulative ruin share, and the last checkpoint it was measured over */
-export interface LegRuin {
-  /** Share of runs (0-1) in which THIS account has run dry by this checkpoint */
-  depletedPct: number;
-  /**
-   * Months from today up to which this account was still being measured. It
-   * equals the band's own `months` for an account that lives to the horizon,
-   * and the rollover month for lane A in a rollover, after which A has been
-   * absorbed into B and can no longer fail on its own.
-   */
-  throughMonth: number;
-}
-
-/** Both accounts of a two-lane portfolio, named as runIndividualSimulations names them */
+/**
+ * Each account's cumulative share of runs (0-1) that have run dry, named as
+ * runIndividualSimulations names them. After a rollover, A has been absorbed
+ * into B and can no longer fail on its own, so its figure stays where the roll
+ * left it.
+ */
 export interface LegDepletion {
-  a: LegRuin;
-  b: LegRuin;
+  a: number;
+  b: number;
 }
 
 interface LumpSumInjection {
@@ -198,7 +190,7 @@ interface LumpSumInjection {
   month: number;
   /**
    * NOMINAL amount to add, exactly as InvestmentCalculator adds
-   * investmentToRoll.nominal to its own single nominal balance. The receiving
+   * investmentToRoll to its own single nominal balance. The receiving
    * lane deflates its balance at every checkpoint, so a rolled figure is
    * charged inflation once, for its own elapsed time, and never twice.
    */
@@ -1177,21 +1169,11 @@ function ruinAcrossLegs(
 const withLegRuin = (
   bands: PercentileBand[],
   ruin: { any: number[]; perLeg: number[][] },
-  bounds: { a: number; b: number },
 ): PercentileBand[] =>
   bands.map((band, i) => ({
     ...band,
     depletedPct: ruin.any[i],
-    legDepletion: {
-      a: {
-        depletedPct: ruin.perLeg[0][i],
-        throughMonth: Math.min(band.months, bounds.a),
-      },
-      b: {
-        depletedPct: ruin.perLeg[1][i],
-        throughMonth: Math.min(band.months, bounds.b),
-      },
-    },
+    legDepletion: { a: ruin.perLeg[0][i], b: ruin.perLeg[1][i] },
   }));
 
 /**
@@ -1277,9 +1259,7 @@ export function runCombinedSimulation(
   );
   // Percentiles describe the portfolio; running out is a property of the
   // accounts inside it, so it is measured on the legs (see ruinAcrossLegs)
-  const ruin = ruinAcrossLegs([pathsA, pathsB], grid);
-  const last = grid[grid.length - 1] ?? 0;
-  return withLegRuin(bands, ruin, { a: last, b: last });
+  return withLegRuin(bands, ruinAcrossLegs([pathsA, pathsB], grid));
 }
 
 /**
@@ -1365,15 +1345,7 @@ export function runRolloverSimulation(
   // Until the roll fires the two accounts are separate and either can run dry
   // behind the sum; after it there is one account, and A no longer exists to
   // fail on its own
-  const ruin = ruinAcrossLegs([pathsA, pathsB], grid);
-  const last = grid[grid.length - 1] ?? 0;
-  return withLegRuin(bands, ruin, {
-    // After the roll, A no longer exists to fail on its own, so its figure is
-    // frozen at the roll date and says so rather than implying a horizon-end
-    // claim about an account that stopped existing years earlier
-    a: fires ? rolloverMonth : last,
-    b: last,
-  });
+  return withLegRuin(bands, ruinAcrossLegs([pathsA, pathsB], grid));
 }
 
 /**

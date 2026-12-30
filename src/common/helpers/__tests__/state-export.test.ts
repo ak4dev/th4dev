@@ -86,11 +86,15 @@ const fullState: NormalizedState = {
       id: "s1",
       name: "Conservative",
       createdAt: "2025-01-01T00:00:00.000Z",
+      // A snapshot is the plan alone: no page, no scenario list of its own and
+      // no stock endpoint, which is where the user's API key lives
       state: {
-        ...DEFAULT_STATE,
+        theme: DEFAULT_STATE.theme,
         sliders: { ...DEFAULT_SLIDERS, projectedGainA: 6 },
         inputs: { currentAmountA: "30000", currentAmountB: "0" },
         toggles: { ...DEFAULT_TOGGLES, showInflation: true },
+        stock: { holdings: [] },
+        budgetItems: [],
       },
     },
   ],

@@ -1,7 +1,7 @@
 /* ==================================================
  * Investment Calculator Component
  * ================================================== */
-import { useMemo, useCallback, useDeferredValue } from "react";
+import { useMemo, useCallback } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { addMonths } from "date-fns/addMonths";
@@ -11,7 +11,6 @@ import {
   planAnchor,
   toMonths,
 } from "../common/helpers/investment-growth-calculator";
-import { returnAfterFees } from "../common/helpers/fire-calculator";
 import { formatCurrency } from "../common/helpers/format";
 import {
   buildLanes,
@@ -23,7 +22,12 @@ import {
 } from "../common/helpers/lane-model";
 import { planCaveats, seppChecks } from "../common/helpers/plan-checks";
 import type { SeppCheck } from "../common/helpers/sepp";
-import { CautionNote, PanelContainer } from "./ui/primitives";
+import {
+  CautionNote,
+  HelperText,
+  PanelContainer,
+  focusRing,
+} from "./ui/primitives";
 import {
   planAssumptions,
   type PdfKeyValue,
@@ -34,11 +38,7 @@ import PortfolioPanel from "./portfolio/PortfolioPanel";
 import { portfolioLane } from "./portfolio/portfolio-lane";
 import LanePanel from "./calculator/LanePanel";
 import SeppPanel from "./calculator/SeppPanel";
-import {
-  HelperText,
-  InvestmentSlider,
-  ToggleSwitch,
-} from "./calculator/NumericInputs";
+import { InvestmentSlider, ToggleSwitch } from "./calculator/NumericInputs";
 import FirePanel from "./fire/FirePanel";
 import ScenarioPanel from "./scenarios/ScenarioPanel";
 import PdfExportButton from "./export/PdfExportButton";
@@ -58,15 +58,18 @@ import {
   MONTE_CARLO_SEED,
   MIN_VALUE,
 } from "../common/constants/app-constants";
-import type { InputKey, SliderKey } from "../common/constants/app-constants";
+import type {
+  InputKey,
+  OptionalSliderKey,
+  SliderKey,
+} from "../common/constants/app-constants";
 import {
-  NO_BANDS,
   resolveMcMode,
-  runMonteCarlo,
   toMcParams,
   type McInput,
 } from "../common/helpers/lane-monte-carlo";
 import { useJsonMemo } from "../common/hooks/useJsonMemo";
+import { useMonteCarlo } from "../common/hooks/useMonteCarlo";
 import type { PercentileBand } from "../common/helpers/monte-carlo";
 import { clampSlider } from "../common/helpers/state-manager";
 import type { PortfolioHolding } from "../common/types/portfolio-types";
@@ -90,7 +93,7 @@ const fadeInUp = keyframes({
  */
 const NARROW = "@media(max-width:480px)";
 
-const Container = styled("div", {
+const Container = styled("main", {
   backgroundColor: "$background",
   color: "$foreground",
   fontFamily: "$body",
@@ -100,6 +103,15 @@ const Container = styled("div", {
   border: "2px solid $cyan",
   transition: "border-color 0.3s ease",
   [NARROW]: { padding: "12px" },
+});
+/** The page's own heading, for a reader who navigates by them */
+const PageHeading = styled("h1", {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
 });
 const Grid = styled("div", {
   display: "grid",
@@ -137,8 +149,15 @@ const AmountBox = styled(Popover.Trigger, {
   cursor: "pointer",
   transition: "all 0.2s ease",
   "&:hover": { boxShadow: "0 6px 16px rgba(0,0,0,0.25)" },
-  // `all: unset` also removes the focus ring, which a keyboard user needs
-  "&:focus-visible": { outline: "2px solid $purple", outlineOffset: "2px" },
+  ...focusRing,
+});
+/** Which account a total is, how far out, and in which dollars */
+const AmountCaption = styled("span", {
+  display: "block",
+  marginTop: "2px",
+  fontSize: "0.75rem",
+  fontWeight: 500,
+  color: "$label",
 });
 const PopoverContent = styled(Popover.Content, {
   backgroundColor: "$currentLine",
@@ -166,7 +185,7 @@ const InfoRow = styled("div", {
   justifyContent: "space-between",
   fontSize: "0.875rem",
   fontWeight: 500,
-  color: "$comment",
+  color: "$label",
 });
 /** Fixed-width columns so toggle labels and switches align vertically */
 // The options panel runs a notch smaller than the rest of the app: it is a
@@ -174,11 +193,13 @@ const InfoRow = styled("div", {
 // past, not something they work in. Scaled together rather than piecemeal -
 // the switch, its label and the gaps all step down by about a tenth - so the
 // column keeps its proportions instead of just crowding.
+//
+// Two abreast only where both fit: 150px is the longest single-word name with
+// its info button and switch, and in less the switch covered the button.
 const TogglesGrid = styled("div", {
   display: "grid",
   gap: "10px",
-  gridTemplateColumns: "repeat(2, minmax(132px, 1fr))",
-  [NARROW]: { gridTemplateColumns: "1fr" },
+  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
 });
 
 const ToggleSection = styled("div", {
@@ -190,10 +211,9 @@ const ToggleSection = styled("div", {
 const SectionLabel = styled("span", {
   fontSize: "0.65rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
   textTransform: "uppercase",
   letterSpacing: "0.08em",
-  opacity: 0.7,
 });
 
 const VolatilityRow = styled("div", {
@@ -201,6 +221,7 @@ const VolatilityRow = styled("div", {
   gap: "1rem",
   alignItems: "flex-start",
   "& > *": { flex: 1 },
+  [NARROW]: { flexDirection: "column", "& > *": { width: "100%" } },
 });
 
 /* ---------------- Toggles ---------------- */
@@ -224,12 +245,12 @@ const TOOL_TOGGLES: [keyof FeatureToggles, string, string][] = [
   [
     "fees",
     "Fees",
-    "An annual percentage of the balance, charged monthly out of growth before any withdrawal. The panel reports the total paid.",
+    "An annual percentage of the balance, charged every month on what is left after that month's withdrawal and growth. The panel reports the total paid.",
   ],
   [
     "portfolio",
     "Portfolio",
-    "Maps the projected total onto a stock allocation, with live prices and the share price each holding must reach to keep pace.",
+    "Splits the balance across a stock allocation, with live prices and the share price each holding must reach to keep pace.",
   ],
   [
     "monteCarlo",
@@ -532,7 +553,7 @@ const ruinRows = (
       ? [
           {
             label: `(${a.id}) Chance of Running Out`,
-            value: riskPct(legs ? legs.a.depletedPct : last.depletedPct),
+            value: riskPct(legs ? legs.a : last.depletedPct),
           },
         ]
       : [];
@@ -543,7 +564,7 @@ const ruinRows = (
         ? [
             {
               label: `(${a.id}) Runs Dry Before Rollover`,
-              value: `${riskPct(legs.a.depletedPct)} (by ${dateAfterMonths(rollover.today, rollover.month)})`,
+              value: `${riskPct(legs.a)} (by ${dateAfterMonths(rollover.today, rollover.month)})`,
             },
           ]
         : []),
@@ -563,7 +584,7 @@ const ruinRows = (
         ? [
             {
               label: `(${lane.id}) Chance of Running Out`,
-              value: riskPct(leg.depletedPct),
+              value: riskPct(leg),
             },
           ]
         : [],
@@ -632,12 +653,23 @@ export default function InvestmentCalculatorModern({
   // panel cannot store a value that a later reload would quietly replace:
   // Budget's "Set Withdrawal" and its FIRE feed both push raw totals in here.
   //
-  // All three keep one identity for the life of the component: each reads
+  // These all keep one identity for the life of the component: each reads
   // only its own setter, and every one of them is handed to a panel as a
   // prop, so rebuilding them on each render would defeat any memo below.
   const updateSlider = useCallback(
     (key: SliderKey, val: number) =>
       setSliders((prev) => ({ ...prev, [key]: clampSlider(key, val) })),
+    [setSliders],
+  );
+  // Only for a slider whose ABSENCE is a setting: an unset contribution-stop
+  // year follows the Years slider, and no number can say that
+  const clearSlider = useCallback(
+    (key: OptionalSliderKey) =>
+      setSliders((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }),
     [setSliders],
   );
   const updateInput = useCallback(
@@ -712,17 +744,10 @@ export default function InvestmentCalculatorModern({
           track: laneA.track,
         },
   );
-  // Deferring the input lets a slider drag paint the thumb and the
-  // deterministic line first and run the simulation on a second,
-  // lower-priority render. It buys paint priority, not elimination: a useMemo
-  // body cannot be interrupted, so the simulation still blocks the main
-  // thread once per deferred render.
-  const deferredMcInput = useDeferredValue(mcInput);
-  const { mcBandsA, mcBandsB } = useMemo(
-    () =>
-      deferredMcInput === null ? NO_BANDS : runMonteCarlo(deferredMcInput),
-    [deferredMcInput],
-  );
+  const {
+    bands: { mcBandsA, mcBandsB },
+    pending: simulating,
+  } = useMonteCarlo(mcInput);
 
   /* ---------------- Target Value Handlers ---------------- */
 
@@ -1011,25 +1036,9 @@ export default function InvestmentCalculatorModern({
 
   /* ---------------- FIRE ---------------- */
 
-  /**
-   * The return that compounds the FIRE pot.
-   *
-   * The pot below is the SUM over the rendered lanes, so the rate applied to
-   * it has to describe all of them: lane A's rate alone discarded lane B's
-   * while keeping lane B's money, which told a user whose second lane grows
-   * faster that they would never reach FIRE and needed to save another
-   * $1,215 a month. Weighted by each lane's opening balance, which is what
-   * the pot is made of; a pot of nothing has no blend to take, so lane A's
-   * own rate stands in. After fees, like the plan line the panel sits under.
-   */
-  const fireReturn = useMemo(() => {
-    const pot = lanes.reduce((sum, l) => sum + l.initialAmount, 0);
-    const kept = (l: Lane) =>
-      returnAfterFees(l.plan.projectedGain, l.plan.annualFeePct);
-    return pot > 0
-      ? lanes.reduce((sum, l) => sum + l.initialAmount * kept(l), 0) / pot
-      : kept(laneA);
-  }, [lanes, laneA]);
+  // The plans themselves, not figures boiled down from them: FIRE runs the
+  // same engine the lanes do, so its date cannot drift from the line above it
+  const fireAccounts = useMemo(() => lanes.map((l) => l.plan), [lanes]);
 
   /* ---------------- Portfolio ---------------- */
 
@@ -1043,6 +1052,7 @@ export default function InvestmentCalculatorModern({
 
   return (
     <Container>
+      <PageHeading>Investment Growth Calculator</PageHeading>
       <Grid>
         {lanes.map((lane) => (
           <LanePanel
@@ -1052,6 +1062,7 @@ export default function InvestmentCalculatorModern({
             inputs={inputs}
             toggles={toggles}
             updateSlider={updateSlider}
+            clearSlider={clearSlider}
             updateInput={updateInput}
             onTarget={lane.id === "A" ? handleTargetA : handleTargetB}
           />
@@ -1214,7 +1225,13 @@ export default function InvestmentCalculatorModern({
       <AmountsGrid>
         {lanes.map((lane) => (
           <Popover.Root key={lane.id}>
-            <AmountBox>{formatCurrency(lane.total)}</AmountBox>
+            <AmountBox>
+              {formatCurrency(lane.total)}
+              <AmountCaption>
+                Investment {lane.id} after {lane.plan.yearsOfGrowth} years
+                {lane.track === "real" && ", in today's dollars"}
+              </AmountCaption>
+            </AmountBox>
             <PopoverContent side="bottom">
               <DateAmountTable
                 investmentCalc={lane.calc}
@@ -1254,6 +1271,7 @@ export default function InvestmentCalculatorModern({
         chartSelector=".recharts-wrapper"
         assumptions={assumptions}
         metrics={infoItems}
+        waiting={simulating}
       />
 
       {/* Portfolio Capital Preservation Panel */}
@@ -1269,13 +1287,8 @@ export default function InvestmentCalculatorModern({
       {/* FIRE Calculator Panel */}
       {isTool(toggles, "fire") && (
         <FirePanel
-          currentSavings={lanes.reduce((sum, l) => sum + l.initialAmount, 0)}
-          monthlySavings={lanes.reduce(
-            (sum, l) => sum + l.plan.monthlyContribution,
-            0,
-          )}
-          annualReturn={fireReturn}
-          inflationRate={laneA.plan.inflationPct}
+          accounts={fireAccounts}
+          inflationPct={laneA.plan.inflationPct}
           annualExpenses={
             sliders.fireAnnualExpenses ?? DEFAULT_FIRE_ANNUAL_EXPENSES
           }
@@ -1308,10 +1321,10 @@ export default function InvestmentCalculatorModern({
         <BudgetPanel
           items={budgetItems}
           setItems={setBudgetItems}
-          onAnnualTotalChange={
-            isTool(toggles, "fire")
-              ? (annual) => updateSlider("fireAnnualExpenses", annual)
-              : undefined
+          // Fed whether or not the FIRE panel is open: a budget built first
+          // used to be ignored until the next time it was edited
+          onAnnualTotalChange={(annual) =>
+            updateSlider("fireAnnualExpenses", annual)
           }
           onSetMonthlyWithdrawal={
             isDynamic(toggles)

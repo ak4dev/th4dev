@@ -10,6 +10,22 @@ import * as Slider from "@radix-ui/react-slider";
 import { styled, keyframes } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 
+/* ---------- Focus ---------- */
+
+/**
+ * The outline a control gets back once `all: unset` has taken the browser's
+ * away. `unset` sets outline-style to `none` as an author declaration, which
+ * beats the user agent's :focus-visible ring, so without this a keyboard user
+ * gets no indication of where they are. In the text colour, because that is
+ * the one colour every theme shows against both of its surfaces.
+ */
+export const focusRing = {
+  "&:focus-visible": {
+    outline: "2px solid $colors$foreground",
+    outlineOffset: 2,
+  },
+} as const;
+
 /* ---------- Panel chrome ---------- */
 
 /**
@@ -51,7 +67,7 @@ export const PanelContainer = styled("div", {
   defaultVariants: { surface: "section" },
 });
 
-export const PanelTitle = styled("h4", {
+export const PanelTitle = styled("h3", {
   margin: 0,
   marginBottom: "16px",
   fontSize: "0.95rem",
@@ -64,7 +80,7 @@ export const PanelTitle = styled("h4", {
 
 export const CountLabel = styled("span", {
   fontSize: "0.72rem",
-  color: "$comment",
+  color: "$label",
   fontWeight: 400,
 });
 
@@ -89,9 +105,17 @@ export const CautionNote = styled("p", {
   color: "$foreground",
 });
 
+/** The caption a control or a panel explains itself with */
+export const HelperText = styled("p", {
+  margin: 0,
+  fontSize: "0.7rem",
+  lineHeight: 1.4,
+  color: "$label",
+});
+
 export const EmptyMessage = styled("p", {
   fontSize: "0.82rem",
-  color: "$comment",
+  color: "$label",
   textAlign: "center",
   padding: "20px 0",
   margin: 0,
@@ -113,7 +137,7 @@ export const PanelButton = styled("button", {
       cyan: { backgroundColor: "$cyan" },
       green: { backgroundColor: "$green" },
       red: { backgroundColor: "$red" },
-      muted: { backgroundColor: "$comment" },
+      muted: { backgroundColor: "$label" },
     },
     size: {
       sm: { padding: "4px 10px", fontSize: "0.72rem" },
@@ -209,12 +233,12 @@ export const CHART_TOOLTIP_ITEM_STYLE = {
 
 /* ---------- Dialog scaffolding ---------- */
 
-export const overlayShow = keyframes({
+const overlayShow = keyframes({
   from: { opacity: 0 },
   to: { opacity: 1 },
 });
 
-export const contentShow = keyframes({
+const contentShow = keyframes({
   from: { opacity: 0, transform: "translate(-50%, -52%) scale(0.96)" },
   to: { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
 });
@@ -273,15 +297,16 @@ export const DialogCloseButton = styled(Dialog.Close, {
   top: "0.75rem",
   right: "0.75rem",
   cursor: "pointer",
-  color: "$comment",
+  color: "$label",
   display: "flex",
   "&:hover": { color: "$foreground" },
+  ...focusRing,
 });
 
 export const DialogLabel = styled("label", {
   display: "block",
   fontSize: "0.75rem",
-  color: "$comment",
+  color: "$label",
   marginBottom: "0.25rem",
   userSelect: "none",
 });
@@ -299,7 +324,7 @@ export const ActionButton = styled("button", {
   all: "unset",
   cursor: "pointer",
   backgroundColor: "$purple",
-  color: "$background",
+  color: "$onPurple",
   padding: "0.5rem 1rem",
   borderRadius: 5,
   fontSize: "0.875rem",
@@ -307,6 +332,7 @@ export const ActionButton = styled("button", {
   whiteSpace: "nowrap",
   "&:hover": { opacity: 0.85 },
   "&:disabled": { opacity: 0.4, cursor: "not-allowed" },
+  ...focusRing,
   variants: {
     size: {
       sm: { padding: "6px 14px", fontSize: "0.8rem" },
@@ -324,6 +350,7 @@ export const SecondaryButton = styled("button", {
   fontSize: "0.875rem",
   whiteSpace: "nowrap",
   "&:hover": { opacity: 0.85 },
+  ...focusRing,
 });
 
 export const IconButton = styled("button", {
@@ -331,17 +358,10 @@ export const IconButton = styled("button", {
   cursor: "pointer",
   display: "flex",
   alignItems: "center",
-  color: "$comment",
+  color: "$label",
+  borderRadius: 2,
   "&:hover": { color: "$red" },
-  // `all: unset` sets outline-style to `none` as an author declaration, which
-  // beats the user agent's :focus-visible ring, so a keyboard user gets no
-  // indication of where they are. Restore one explicitly for every icon
-  // button rather than per call site.
-  "&:focus-visible": {
-    outline: "2px solid $colors$cyan",
-    outlineOffset: 2,
-    borderRadius: 2,
-  },
+  ...focusRing,
 });
 
 export const ErrorText = styled("p", {

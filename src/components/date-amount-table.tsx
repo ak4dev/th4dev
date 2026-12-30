@@ -27,7 +27,7 @@ const Th = styled("th", {
   textAlign: "left",
   padding: "4px 8px",
   borderBottom: "1px solid $comment",
-  color: "$comment",
+  color: "$label",
   backgroundColor: "$currentLine",
   position: "sticky",
   top: 0,

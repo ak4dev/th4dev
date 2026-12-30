@@ -11,16 +11,9 @@ import html2canvas from "html2canvas";
 import { format } from "date-fns/format";
 import type { PdfKeyValue } from "./pdf-report-data";
 
-// The row shape and the pure row builders live in a renderer-free module so
-// that the hub, which needs them on every render, does not drag jspdf and
-// html2canvas into the entry chunk. They are re-exported here so a caller that
-// is already loading the renderer keeps a single import.
-export type { PdfKeyValue } from "./pdf-report-data";
-export { dynamicWithdrawalAssumptions } from "./pdf-report-data";
-
 /* ---------- Types ---------- */
 
-export interface PdfReportData {
+interface PdfReportData {
   title?: string;
   generatedAt: string;
   assumptions: PdfKeyValue[];
@@ -121,7 +114,14 @@ function getChartBackground(element: HTMLElement): string | null {
 /* ---------- Main Export ---------- */
 
 export async function generatePdfReport(data: PdfReportData): Promise<void> {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  // Without `compress` jsPDF stores the chart as raw pixels: 4.3 MB for a
+  // report that comes to 0.1 MB with it
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "a4",
+    compress: true,
+  });
 
   let y = PAGE_MARGIN;
 

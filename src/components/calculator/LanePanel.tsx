@@ -23,6 +23,7 @@ import {
   MAX_ANNUAL_FEE,
   MAX_WITHDRAWAL_TAX,
   MAX_MONTHLY_CONTRIBUTION,
+  MAX_MONTHLY_CONTRIBUTION_LIMIT,
   MAX_MONTHLY_WITHDRAWAL,
   MAX_MONTHLY_WITHDRAWAL_LIMIT,
   MAX_PROJECTED_GAIN,
@@ -33,6 +34,7 @@ import {
 } from "../../common/constants/app-constants";
 import type {
   InputKey,
+  OptionalSliderKey,
   SliderBaseKey,
   SliderKey,
 } from "../../common/constants/app-constants";
@@ -41,13 +43,15 @@ import {
   type Lane,
   type LaneContext,
 } from "../../common/helpers/lane-model";
-import { PanelContainer } from "../ui/primitives";
-import { CurrencyInput, HelperText, InvestmentSlider } from "./NumericInputs";
+import { HelperText, PanelContainer, PanelTitle } from "../ui/primitives";
+import { CurrencyInput, InvestmentSlider } from "./NumericInputs";
 import TargetControl from "./TargetControl";
 
 interface LanePanelProps extends LaneContext {
   lane: Lane;
   updateSlider: (key: SliderKey, val: number) => void;
+  /** Forgets a slider whose absence means something of its own */
+  clearSlider: (key: OptionalSliderKey) => void;
   updateInput: (key: InputKey, val: string) => void;
   onTarget: (target: number) => void;
 }
@@ -58,6 +62,7 @@ export default function LanePanel({
   inputs,
   toggles,
   updateSlider,
+  clearSlider,
   updateInput,
   onTarget,
 }: LanePanelProps) {
@@ -77,6 +82,7 @@ export default function LanePanel({
     step = 1,
     value = sliders[laneKey(base, id)] ?? MIN_VALUE,
     entryMax?: number,
+    onChange = (v: number) => updateSlider(laneKey(base, id), v),
   ) => (
     <InvestmentSlider
       label={label}
@@ -86,13 +92,12 @@ export default function LanePanel({
       max={max}
       step={step}
       entryMax={entryMax}
-      onChange={(v) => updateSlider(laneKey(base, id), v)}
+      onChange={onChange}
     />
   );
 
   /**
-   * The three withdrawal controls, which are the only ones whose box outruns
-   * their track.
+   * The three withdrawal controls, whose box outruns their track.
    *
    * The track is `lane.withdrawalMax` - the most this plan could plausibly
    * draw - because a $2,000 withdrawal on a track that ran to the sanity limit
@@ -186,8 +191,22 @@ export default function LanePanel({
     );
   };
 
+  /**
+   * A stop year at the end of the plan is stored as no stop year at all, so
+   * contributions go on following the Years slider. Stored as the number it
+   * reads, it froze there: put back to 30 after a look at 20, it still ended
+   * the contributions at 30 once Years was moved to 40.
+   */
+  const stopYearKey = laneKey("contributionStopYear", id);
+  const setStopYear = (year: number) =>
+    year >= years ? clearSlider(stopYearKey) : updateSlider(stopYearKey, year);
+  const contribution = sliders[laneKey("monthlyContribution", id)] ?? MIN_VALUE;
+
   return (
     <PanelContainer surface="column">
+      <PanelTitle as="h2" css={{ marginBottom: 0 }}>
+        Investment {id}
+      </PanelTitle>
       <CurrencyInput
         name={`Investment ${id} Current Amount`}
         value={inputs[laneKey("currentAmount", id)]}
@@ -202,7 +221,10 @@ export default function LanePanel({
           {slider(
             "monthlyContribution",
             "Monthly Contribution",
-            MAX_MONTHLY_CONTRIBUTION,
+            Math.max(MAX_MONTHLY_CONTRIBUTION, contribution),
+            1,
+            contribution,
+            MAX_MONTHLY_CONTRIBUTION_LIMIT,
           )}
           {/* Shown as the plan uses it, not as it was last stored: a year
               stranded past the horizon by a Years reduction is corrected on
@@ -213,6 +235,8 @@ export default function LanePanel({
             years,
             0.5,
             lane.plan.contributionStopYear ?? years,
+            undefined,
+            setStopYear,
           )}
           {dynamic ? (
             <>

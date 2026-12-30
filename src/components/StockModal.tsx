@@ -98,7 +98,7 @@ const SmallInput = styled("input", {
 
 const Hint = styled("p", {
   fontSize: "0.7rem",
-  color: "$comment",
+  color: "$label",
   margin: "-0.75rem 0 1rem",
 });
 
@@ -204,10 +204,7 @@ export default function StockModal({
           <DialogTitle>Stock Data Fetcher</DialogTitle>
 
           <DialogLabel htmlFor="stock-api-url">
-            API URL{" "}
-            <span style={{ opacity: 0.6 }}>
-              (use {"{symbol}"} as placeholder)
-            </span>
+            API URL (use {"{symbol}"} as placeholder)
           </DialogLabel>
           <DialogInput
             id="stock-api-url"

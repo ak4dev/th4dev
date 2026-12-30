@@ -26,8 +26,8 @@ import type { Lane } from "../../common/helpers/lane-model";
 import type { SeppChecks } from "../../common/helpers/plan-checks";
 import { MIN_SERIES_YEARS, type SeppCheck } from "../../common/helpers/sepp";
 import type { SliderValues } from "../../common/types/types";
-import { CautionNote } from "../ui/primitives";
-import { HelperText, InvestmentSlider } from "./NumericInputs";
+import { CautionNote, HelperText } from "../ui/primitives";
+import { InvestmentSlider } from "./NumericInputs";
 
 interface SeppPanelProps {
   lanes: readonly Lane[];

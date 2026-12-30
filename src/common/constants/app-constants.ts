@@ -23,7 +23,15 @@ export const DEFAULT_WITHDRAWAL_TAX = 0;
 export const DEFAULT_SEPP_RATE = 5;
 
 /* ---------- Investment Limits ---------- */
+/** Default span of the contribution track; a lane widens it to fit its own plan */
 export const MAX_MONTHLY_CONTRIBUTION = 5000;
+/**
+ * What a contribution box accepts and a saved plan keeps, as
+ * MAX_MONTHLY_WITHDRAWAL_LIMIT is for a withdrawal. The two used to be one
+ * figure, so a household putting away $8,000 a month had it rewritten to
+ * $5,000 without a word.
+ */
+export const MAX_MONTHLY_CONTRIBUTION_LIMIT = 1_000_000;
 /**
  * Default span of the withdrawal, floor and ceiling TRACKS; a lane widens it
  * to fit its own plan. It is not what those controls accept: their boxes reach
@@ -165,6 +173,12 @@ export const DEFAULT_FIRE_RETIREMENT_AGE = 65;
 /* ---------- Investment Minimums ---------- */
 export const MIN_VALUE = 0;
 
+/**
+ * Largest opening balance or goal a money box accepts. Twelve digits is a
+ * trillion dollars, and a longer one only overflows the model.
+ */
+export const MAX_AMOUNT = 999_999_999_999;
+
 /* ---------- UI Constants ---------- */
 export const CHART_HEIGHT = 350;
 export const TABLE_MAX_HEIGHT = 320;
@@ -222,7 +236,7 @@ export const SLIDER_BASE_KEYS = [
 export type SliderBaseKey = (typeof SLIDER_BASE_KEYS)[number];
 
 /** Sliders that describe the whole plan rather than one lane */
-export const GLOBAL_SLIDER_KEYS = [
+const GLOBAL_SLIDER_KEYS = [
   "yearlyInflation",
   "fireAnnualExpenses",
   "fireSWR",
@@ -249,7 +263,7 @@ export type OptionalSliderKey = `contributionStopYear${LaneId}`;
 export type DefaultedSliderKey = Exclude<SliderKey, OptionalSliderKey>;
 
 /** Text inputs, keyed the same way */
-export const INPUT_BASE_KEYS = ["currentAmount"] as const;
+const INPUT_BASE_KEYS = ["currentAmount"] as const;
 export type InputBaseKey = (typeof INPUT_BASE_KEYS)[number];
 export type InputKey = `${InputBaseKey}${LaneId}`;
 
@@ -278,7 +292,7 @@ export const INPUT_KEYS: readonly InputKey[] = INPUT_BASE_KEYS.flatMap((base) =>
 
 /* ---------- Slider Ranges ---------- */
 
-export interface SliderLimit {
+interface SliderLimit {
   min: number;
   max: number;
 }
@@ -293,7 +307,7 @@ export interface SliderLimit {
 const LANE_SLIDER_MAX: Record<SliderBaseKey, number> = {
   projectedGain: MAX_PROJECTED_GAIN,
   yearsOfGrowth: MAX_YEARS_OF_GROWTH,
-  monthlyContribution: MAX_MONTHLY_CONTRIBUTION,
+  monthlyContribution: MAX_MONTHLY_CONTRIBUTION_LIMIT,
   monthlyWithdrawal: MAX_MONTHLY_WITHDRAWAL_LIMIT,
   withdrawalStartYear: MAX_YEARS_OF_GROWTH,
   contributionStopYear: MAX_YEARS_OF_GROWTH,

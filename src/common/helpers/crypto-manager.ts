@@ -149,7 +149,8 @@ function decodeBase64OrThrow(b64: string, field: string): Uint8Array {
 
 /**
  * `crypto.subtle` exists only in a secure context, so it is undefined when the
- * app is opened over plain http — the Network URL `npm run dev` prints, or a
+ * app is opened over plain http — the Network URL of a dev server started with
+ * `--host`, or a
  * self-hosted build without TLS. Without this the first call fails with
  * "Cannot read properties of undefined", which tells the user nothing about
  * the actual problem or how to fix it.

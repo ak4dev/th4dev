@@ -32,8 +32,8 @@ export const compactModernInputStyles = {
   transition:
     "border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease",
   "&::placeholder": {
-    color: "$comment",
-    opacity: 0.8,
+    color: "$label",
+    opacity: 1,
   },
   "&:hover": {
     borderColor: tint(30),

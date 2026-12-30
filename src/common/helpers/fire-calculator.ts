@@ -5,59 +5,50 @@
  * All functions are stateless and side-effect free.
  *
  * Dollar convention: the FIRE Number is expressed in
- * today's dollars (annualExpenses / SWR), so every
- * growth-based metric in calculateFire compounds at the
- * REAL return (see realReturn) and monthlySavings is
- * treated as constant in today's dollars.
- * The standalone helpers below are rate-agnostic: they
- * compound at whatever rate they are given.
+ * today's dollars (annualExpenses / SWR), so what the
+ * plan holds is deflated before it is compared with it.
  *
- * Timing convention: contributions are credited at the
- * START of the month and therefore earn that month's
- * growth (an annuity-DUE, factor ((1 + r)^n - 1) / r *
- * (1 + r)).  InvestmentCalculator (investment-growth-calculator.ts)
- * is the authority on this: it adds monthlyContribution *
- * (1 + monthlyGrowthRate) each month, and FirePanel is fed
- * the same monthlyContribution sliders, so the two engines
- * must agree month for month.  Change one and change the other.
+ * The savings are the PLAN's. Years to FIRE is read off
+ * InvestmentCalculator, the engine that draws the chart,
+ * run on each account and summed, so the date under the
+ * chart cannot disagree with the line on it. This file
+ * used to keep a loop of its own, which let contributions
+ * rise with inflation and never stop: a plan that paid in
+ * for ten years was dated nine years early.
  *
- * Vocabulary: FireInputs names three quantities the plan
- * already names, and they are the same numbers, fed from
- * the same sliders - annualReturn is PlanInputs.projectedGain,
- * inflationRate is PlanInputs.inflationPct, and monthlySavings
- * is the sum of both lanes' PlanInputs.monthlyContribution
- * (currentSavings is likewise the sum of their initialAmount).
- * They keep the retirement-planning names here because
- * FirePanel's props are those names and this panel is a
- * consumer of the plan, not one of its engines; the mapping
- * is stated per field below so nobody has to rediscover it.
+ * What it leaves out of the plan is spending: FIRE asks
+ * when the savings could carry a retirement, so the
+ * plan's own withdrawals, early or ordinary, are not
+ * taken out of them first.
  * ================================================== */
 
 import {
+  MAX_YEARS_OF_GROWTH,
   MONTHS_PER_YEAR,
   PERCENTAGE_DIVISOR,
 } from "../constants/app-constants";
+import type { PlanInputs } from "../types/types";
+import { InvestmentCalculator } from "./investment-growth-calculator";
+import { monthlyGrowth, toMonths } from "./plan-time";
 
 /* ---------- Types ---------- */
 
+/** The parts of a plan that build its savings, which is all FIRE reads */
+export type FireAccount = Pick<
+  PlanInputs,
+  | "initialAmount"
+  | "projectedGain"
+  | "annualFeePct"
+  | "monthlyContribution"
+  | "contributionStopYear"
+  | "yearsOfGrowth"
+>;
+
 export interface FireInputs {
-  /** Current total savings / investments; the lanes' PlanInputs.initialAmount, summed */
-  currentSavings: number;
-  /**
-   * Monthly savings (contributions), constant in today's dollars: the lanes'
-   * PlanInputs.monthlyContribution, summed.
-   */
-  monthlySavings: number;
-  /**
-   * Nominal annual expected return as a percentage (e.g. 10 = 10%):
-   * PlanInputs.projectedGain, less the plan's fee (see returnAfterFees)
-   */
-  annualReturn: number;
-  /**
-   * Annual inflation rate as a percentage; converts annualReturn to a real
-   * return. The same quantity as PlanInputs.inflationPct, off the same slider.
-   */
-  inflationRate: number;
+  /** Every account whose savings count, as the plan describes it */
+  accounts: readonly FireAccount[];
+  /** Annual inflation as a percentage: PlanInputs.inflationPct */
+  inflationPct: number;
   /** Annual expenses in retirement, in today's dollars */
   annualExpenses: number;
   /** Safe withdrawal rate as a percentage (e.g. 4 = 4%) */
@@ -68,12 +59,12 @@ export interface FireInputs {
   targetRetirementAge: number;
 }
 
-export interface FireResult {
+interface FireResult {
   /** The nest egg needed: annualExpenses / (SWR / 100) */
   fireNumber: number;
   /** Progress toward FIRE Number (0–100); 100 only once the FIRE Number is reached */
   progressPct: number;
-  /** Years until portfolio reaches FIRE Number (null if unreachable) */
+  /** Years until the savings reach the FIRE Number (null if they never do) */
   yearsToFire: number | null;
   /** Age at FIRE (null if unreachable) */
   fireAge: number | null;
@@ -86,8 +77,9 @@ export interface FireResult {
   /** Whether current savings already exceed Coast FIRE Number */
   isCoastFire: boolean;
   /**
-   * Monthly savings needed to hit FIRE Number within
-   * (targetRetirementAge - currentAge) years.  null if already reached.
+   * Level contribution a month, paid from now until targetRetirementAge, that
+   * reaches the FIRE Number on time. Null once it is already reached, or when
+   * there is no time left to save in.
    */
   monthlySavingsNeeded: number | null;
   /**
@@ -111,10 +103,6 @@ export function calculateFireNumber(
   return Math.round(annualExpenses / (safeWithdrawalRate / PERCENTAGE_DIVISOR));
 }
 
-/** One month's growth factor under an annual rate applied as rate / 12 */
-const monthlyFactor = (annualPct: number): number =>
-  1 + annualPct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
-
 /** The annual rate, in percent, whose rate / 12 is this monthly factor */
 const annualRate = (factor: number): number =>
   (factor - 1) * MONTHS_PER_YEAR * PERCENTAGE_DIVISOR;
@@ -129,14 +117,8 @@ const annualRate = (factor: number): number =>
  * division therefore has to happen on one month of each. Dividing the two
  * annual figures instead, (1 + r) / (1 + i) - 1, and compounding the answer
  * monthly read 8% as earning 8.00% on one side of the sum and monthly on the
- * other, so this panel sat behind the chart above it: at 7% and 2.5% it dated
- * a goal a year later than the plan reached it, and its Coast FIRE Number
- * overshot the goal it is defined to land on by 5%.
- *
- * Its two arguments are PlanInputs.projectedGain (after fees) and
- * PlanInputs.inflationPct. Every helper below it is rate-agnostic and is
- * handed THIS result, not the plan's own gain, which is why they keep the
- * neutral `annualReturn` name.
+ * other, and the Coast FIRE Number overshot the goal it is defined to land on
+ * by 5%.
  */
 export function realReturn(
   annualReturn: number,
@@ -144,55 +126,77 @@ export function realReturn(
 ): number {
   if (!inflationRate) return annualReturn;
   return annualRate(
-    monthlyFactor(annualReturn) /
+    monthlyGrowth(annualReturn) /
       Math.pow(1 + inflationRate / PERCENTAGE_DIVISOR, 1 / MONTHS_PER_YEAR),
   );
 }
 
 /**
- * The return a plan keeps after its annual fee, both as percentages, charged
- * the way InvestmentCalculator charges it: monthly, on the grown balance.
+ * The one annual rate that compounds a pot made of several accounts, after
+ * each one's fee, as a percentage.
  *
- * Without this the FIRE panel compounded the gross return whatever the Fees
- * tool was set to, so switching on a 1% fee moved the chart and left the
- * retirement date beside it where it was.
+ * Coast FIRE and the monthly saving are both answers about a single pot, so
+ * they need a single rate: each account's own, weighted by the balance it
+ * opens with. Lane A's rate alone kept lane B's money while discarding lane
+ * B's return. A pot of nothing has no blend to take, so the first account's
+ * rate stands in.
  */
-export function returnAfterFees(
-  annualReturn: number,
-  annualFeePct = 0,
-): number {
-  if (!annualFeePct) return annualReturn;
-  return annualRate(monthlyFactor(annualReturn) * monthlyFactor(-annualFeePct));
+function blendedReturn(accounts: readonly FireAccount[]): number {
+  const pot = savings(accounts);
+  const kept = (a: FireAccount) =>
+    annualRate(monthlyGrowth(a.projectedGain, a.annualFeePct));
+  if (pot > 0) {
+    return (
+      accounts.reduce((sum, a) => sum + a.initialAmount * kept(a), 0) / pot
+    );
+  }
+  return accounts.length > 0 ? kept(accounts[0]) : 0;
 }
 
+/** What the accounts hold today, together */
+const savings = (accounts: readonly FireAccount[]): number =>
+  accounts.reduce((sum, a) => sum + a.initialAmount, 0);
+
 /**
- * Iteratively calculates how many years until the portfolio, with
- * monthly compounding and contributions, reaches the target.
- * Returns null if it takes longer than 100 years.
+ * An account's contributions, followed past the end of its plan. A stop year
+ * at the horizon is only where the plan ends, not an instruction to stop, so
+ * the saving carries on; one before it is, and it ends there.
+ */
+const savingUntil = (a: FireAccount): number | undefined =>
+  a.contributionStopYear !== undefined &&
+  toMonths(a.contributionStopYear) < toMonths(a.yearsOfGrowth)
+    ? a.contributionStopYear
+    : undefined;
+
+/**
+ * Whole years until the accounts together are worth `target` in today's
+ * dollars, or null if they are not within a century.
+ *
+ * Each account runs through the plan's own engine, at its own return and fee,
+ * paying in what the plan pays in and stopping when the plan stops.
  */
 export function yearsToFire(
-  currentSavings: number,
-  monthlySavings: number,
-  annualReturn: number,
-  targetAmount: number,
+  accounts: readonly FireAccount[],
+  inflationPct: number,
+  target: number,
 ): number | null {
-  if (currentSavings >= targetAmount) return 0;
-  if (targetAmount <= 0) return 0;
-
-  const monthlyRate = annualReturn / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
-  let balance = currentSavings;
-  const maxMonths = 100 * MONTHS_PER_YEAR;
-
-  for (let month = 1; month <= maxMonths; month++) {
-    balance += balance * monthlyRate;
-    // Contributions earn growth in the month they are made, exactly as
-    // InvestmentCalculator credits them (see the module header)
-    balance += monthlySavings * (1 + monthlyRate);
-    if (balance >= targetAmount) {
-      return Math.ceil(month / MONTHS_PER_YEAR);
-    }
+  if (target <= 0 || savings(accounts) >= target) return 0;
+  const lines = accounts.map((account) => {
+    const calc = new InvestmentCalculator({
+      ...account,
+      inflationPct,
+      yearsOfGrowth: MAX_YEARS_OF_GROWTH,
+      contributionStopYear: savingUntil(account),
+      monthlyWithdrawal: 0,
+      withdrawalStartYear: 0,
+    });
+    calc.calculateGrowth();
+    return calc.getMonthlyMatrix();
+  });
+  for (let month = 0; month < MAX_YEARS_OF_GROWTH * MONTHS_PER_YEAR; month++) {
+    const worth = lines.reduce((sum, l) => sum + (l[month]?.real ?? 0), 0);
+    if (worth >= target) return Math.ceil((month + 1) / MONTHS_PER_YEAR);
   }
-
   return null;
 }
 
@@ -218,8 +222,9 @@ export function coastFireNumber(
  * Calculates the monthly savings required to reach a target balance
  * within a given number of years, given current savings and return rate.
  *
- * Uses the future-value-of-annuity-DUE formula solved for PMT, so it is
- * the closed form of the yearsToFire loop above:
+ * Contributions are credited at the START of the month, as
+ * InvestmentCalculator credits them, so this is the
+ * future-value-of-annuity-DUE formula solved for PMT:
  *   PMT = (target - PV(1 + r)^n) / (((1 + r)^n - 1) / r * (1 + r))
  */
 export function monthlySavingsNeeded(
@@ -255,27 +260,21 @@ export function monthlySavingsNeeded(
 /* ---------- Combined result ---------- */
 
 /**
- * Computes all FIRE metrics from a single set of inputs.
- *
- * The FIRE Number is in today's dollars, so yearsToFire, coastFireNumber
- * and monthlySavingsNeeded all compound at the real return derived from
- * annualReturn and inflationRate (see the module header).
+ * Computes all FIRE metrics from the plan's accounts and four retirement
+ * figures.
  */
-export function calculateFire(inputs: FireInputs): FireResult {
-  const {
-    currentSavings,
-    monthlySavings,
-    annualReturn,
-    inflationRate,
-    annualExpenses,
-    safeWithdrawalRate,
-    currentAge,
-    targetRetirementAge,
-  } = inputs;
-
-  const rate = realReturn(annualReturn, inflationRate);
+export function calculateFire({
+  accounts,
+  inflationPct,
+  annualExpenses,
+  safeWithdrawalRate,
+  currentAge,
+  targetRetirementAge,
+}: FireInputs): FireResult {
+  const pot = savings(accounts);
+  const rate = blendedReturn(accounts);
   const fireNum = calculateFireNumber(annualExpenses, safeWithdrawalRate);
-  const reached = currentSavings >= fireNum;
+  const reached = pot >= fireNum;
   // Floor so that 100 is reported only once the FIRE Number is actually
   // reached. A target of 0 - which is what clearing Annual Expenses means -
   // has been met by any balance, and every other figure in this result already
@@ -286,21 +285,22 @@ export function calculateFire(inputs: FireInputs): FireResult {
   const progressPct = !Number.isFinite(fireNum)
     ? 0
     : fireNum > 0
-      ? Math.min(
-          100,
-          Math.floor((currentSavings / fireNum) * PERCENTAGE_DIVISOR),
-        )
+      ? Math.min(100, Math.floor((pot / fireNum) * PERCENTAGE_DIVISOR))
       : 100;
 
-  const yrsToFire = yearsToFire(currentSavings, monthlySavings, rate, fireNum);
+  const yrsToFire = yearsToFire(accounts, inflationPct, fireNum);
   const yearsUntilRetirement = Math.max(0, targetRetirementAge - currentAge);
-  const coastNum = coastFireNumber(fireNum, rate, yearsUntilRetirement);
-  const needed = monthlySavingsNeeded(
-    currentSavings,
-    rate,
+  const coastNum = coastFireNumber(
     fireNum,
+    realReturn(rate, inflationPct),
     yearsUntilRetirement,
   );
+  // A contribution is a level nominal amount everywhere in the app, so the one
+  // asked for here is too: it has to reach what the FIRE Number will cost by
+  // then, at the rate the money really grows
+  const costByThen =
+    fireNum *
+    Math.pow(1 + inflationPct / PERCENTAGE_DIVISOR, yearsUntilRetirement);
 
   return {
     fireNumber: fireNum,
@@ -308,8 +308,10 @@ export function calculateFire(inputs: FireInputs): FireResult {
     yearsToFire: yrsToFire,
     fireAge: yrsToFire !== null ? currentAge + yrsToFire : null,
     coastFireNumber: coastNum,
-    isCoastFire: currentSavings >= coastNum,
-    monthlySavingsNeeded: needed,
+    isCoastFire: pot >= coastNum,
+    monthlySavingsNeeded: reached
+      ? null
+      : monthlySavingsNeeded(pot, rate, costByThen, yearsUntilRetirement),
     isShortfall: yearsUntilRetirement <= 0 && !reached && fireNum > 0,
   };
 }

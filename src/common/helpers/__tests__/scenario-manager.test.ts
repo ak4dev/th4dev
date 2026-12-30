@@ -3,6 +3,7 @@ import {
   saveScenario,
   deleteScenario,
   renameScenario,
+  restoreScenario,
   getSnapshotPreview,
   MAX_SCENARIOS,
   type ScenarioSnapshot,
@@ -83,6 +84,34 @@ describe("deleteScenario", () => {
     const saved = saveScenario("Keep", state, []);
     const result = deleteScenario("nonexistent", saved);
     expect(result).toHaveLength(1);
+  });
+});
+
+describe("restoreScenario", () => {
+  const three = ["a", "b", "c"].map((id) => ({
+    id,
+    name: id,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    state: makeMockState(),
+  }));
+  const ids = (list: ScenarioSnapshot[]) => list.map((s) => s.id).join("");
+
+  it("puts a deleted scenario back where it was", () => {
+    three.forEach((scenario, index) => {
+      const without = deleteScenario(scenario.id, three);
+      expect(ids(restoreScenario(scenario, index, without))).toBe("abc");
+    });
+  });
+
+  it("keeps whatever else has happened to the list since", () => {
+    const renamed = renameScenario("a", "Renamed", deleteScenario("b", three));
+    const restored = restoreScenario(three[1], 1, renamed);
+    expect(ids(restored)).toBe("abc");
+    expect(restored[0].name).toBe("Renamed");
+  });
+
+  it("does not add a second copy", () => {
+    expect(restoreScenario(three[1], 1, three)).toBe(three);
   });
 });
 

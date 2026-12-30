@@ -61,11 +61,20 @@ export function validateStockUrlTemplate(template: string): string | null {
   return null;
 }
 
+/** The server a template sends its requests to, or null when it is not a URL */
+export function stockHost(template: string): string | null {
+  try {
+    return new URL(template.replaceAll(SYMBOL_PLACEHOLDER, "X")).host || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fetches stock data for each symbol by substituting `{symbol}` in the URL
  * template — every occurrence, so an API that wants the ticker in both path
- * and query works.  Compatible with any REST stock API (e.g. Alpha Vantage,
- * Finnhub).
+ * and query works.  Any REST API that answers with a price in one of the
+ * shapes extractStockPrice reads will do; Alpha Vantage and Finnhub both do.
  *
  * Alpha Vantage example (free tier, no CC required):
  *   https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol={symbol}&apikey=YOUR_KEY
@@ -126,21 +135,40 @@ export function normalizeStockSymbol(symbol: string | undefined): string {
   return (symbol ?? "").trim().toUpperCase();
 }
 
+/** "05. price" -> "price": Alpha Vantage numbers its keys */
+const fieldName = (key: string): string =>
+  key.replace(/^\d+\.\s*/, "").toLowerCase();
+
 /**
- * Finds the first quote field whose key contains `word`, looking inside an
- * Alpha Vantage style `Global Quote` object first and then at the top level.
- * A scope whose value fails to parse is skipped so the next scope is tried.
+ * A price ABOUT the price rather than the price itself. Providers list these
+ * beside it, often first, and "priceChange" contains "price" too.
+ */
+const NOT_THE_QUOTE = /change|percent|open|high|low|prev|avg|average|target/;
+
+/**
+ * Finds the quote field called `word`, looking inside an Alpha Vantage style
+ * `Global Quote` object first and then at the top level; a provider that
+ * answers with a list is read from its first entry. A key that is exactly
+ * `word` wins over one that merely contains it, and a scope whose value fails
+ * to parse is skipped so the next scope is tried.
  */
 function findQuoteField<T>(
   data: unknown,
   word: string,
   parse: (raw: unknown) => T | undefined,
 ): T | undefined {
-  if (typeof data !== "object" || data === null) return undefined;
-  const scopes = [(data as Record<string, unknown>)["Global Quote"], data];
+  const body: unknown = Array.isArray(data) ? data[0] : data;
+  if (typeof body !== "object" || body === null) return undefined;
+  const scopes = [(body as Record<string, unknown>)["Global Quote"], body];
   for (const scope of scopes) {
     if (typeof scope !== "object" || scope === null) continue;
-    const key = Object.keys(scope).find((k) => k.toLowerCase().includes(word));
+    const keys = Object.keys(scope);
+    const key =
+      keys.find((k) => fieldName(k) === word) ??
+      keys.find((k) => {
+        const name = fieldName(k);
+        return name.includes(word) && !NOT_THE_QUOTE.test(name);
+      });
     if (key === undefined) continue;
     const value = parse((scope as Record<string, unknown>)[key]);
     if (value !== undefined) return value;
@@ -163,15 +191,21 @@ export const usablePrice = (price: number | undefined): number | undefined =>
     ? price
     : undefined;
 
+/** A quoted price as a number; "1,234.50" is 1234.5 and not 1 */
+const parsePrice = (raw: unknown): number | undefined =>
+  usablePrice(parseFloat(String(raw).replaceAll(",", "")));
+
 /**
  * Extract a usable price from a stock quote response. Some providers answer a
  * ticker they do not know with a price of 0 and no error, so a zero has to
  * read as "no price": stored, it became a start price every later quote beats.
  */
 export function extractStockPrice(data: unknown): number | undefined {
-  return findQuoteField(data, "price", (raw) =>
-    usablePrice(parseFloat(String(raw))),
-  );
+  // The one shape with no word to look for: Finnhub answers in single letters,
+  // `c` for the current price beside `pc` for the previous close
+  if (typeof data === "object" && data !== null && "c" in data && "pc" in data)
+    return parsePrice(data.c);
+  return findQuoteField(data, "price", parsePrice);
 }
 
 /**

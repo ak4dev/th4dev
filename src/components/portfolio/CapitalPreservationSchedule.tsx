@@ -5,16 +5,17 @@
 import { useState, useMemo, Fragment } from "react";
 import { format } from "date-fns/format";
 import { styled } from "../../../stitches.config";
-import type { DisplayTrack, LineGraphEntry } from "../../common/types/types";
+import type { LineGraphEntry } from "../../common/types/types";
 import type { PortfolioHolding } from "../../common/types/portfolio-types";
-import { interpolateDailyForMonth } from "../../common/helpers/interpolate-daily";
 import {
-  buildScheduleMatrix,
+  buildScheduleRows,
+  dailyRows,
   withdrawalRowIndex,
   type ScheduleGranularity,
 } from "../../common/helpers/preservation-schedule";
 import { planAnchor } from "../../common/helpers/investment-growth-calculator";
 import { formatPrice, formatSignedPercent } from "../../common/helpers/format";
+import { HelperText, focusRing } from "../ui/primitives";
 
 /* ==================================================
  * Styled Components
@@ -41,7 +42,7 @@ const Heading = styled("h4", {
   margin: 0,
   fontSize: "0.8rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
 });
 
 const ToggleGroup = styled("div", {
@@ -56,13 +57,14 @@ const ToggleButton = styled("button", {
   padding: "2px 8px",
   borderRadius: 4,
   border: "1px solid $comment",
-  color: "$comment",
+  color: "$label",
+  ...focusRing,
   variants: {
     active: {
       true: {
         backgroundColor: "$purple",
         borderColor: "$purple",
-        color: "$background",
+        color: "$onPurple",
       },
     },
   },
@@ -93,13 +95,12 @@ const StatusChip = styled("div", {
   },
 });
 
-const ChipDetail = styled("span", {
-  opacity: 0.75,
-});
-
 const TableWrap = styled("div", {
+  marginTop: "8px",
   maxHeight: 360,
-  overflowY: "auto",
+  // Both ways: on a phone a column per holding is wider than the screen, and
+  // the table should scroll inside its frame rather than push the page out
+  overflow: "auto",
   borderRadius: 6,
   border: "1px solid $comment",
 });
@@ -116,7 +117,7 @@ const Th = styled("th", {
   textAlign: "right",
   padding: "4px 10px",
   borderBottom: "1px solid $comment",
-  color: "$comment",
+  color: "$label",
   backgroundColor: "$background",
   fontWeight: 500,
   whiteSpace: "nowrap",
@@ -128,7 +129,7 @@ const Td = styled("td", {
   borderBottom: `1px solid ${tint("comment", 25)}`,
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
-  "&:first-child": { textAlign: "left", color: "$comment" },
+  "&:first-child": { textAlign: "left", color: "$label" },
   variants: {
     highlight: {
       true: {
@@ -170,12 +171,11 @@ const RowNote = styled("span", {
 });
 
 const Pct = styled("span", {
-  opacity: 0.65,
   marginLeft: 4,
   fontSize: "0.68rem",
   variants: {
     daily: {
-      true: { opacity: 0.6, marginLeft: 3, fontSize: "0.65rem" },
+      true: { marginLeft: 3, fontSize: "0.65rem" },
     },
   },
 });
@@ -185,8 +185,8 @@ const ExpandBtn = styled("button", {
   cursor: "pointer",
   fontSize: "0.65rem",
   marginLeft: 6,
-  opacity: 0.6,
-  "&:hover": { opacity: 1 },
+  "&:hover": { color: "$foreground" },
+  ...focusRing,
 });
 
 /* ==================================================
@@ -228,39 +228,12 @@ interface CellVariants {
  * ================================================== */
 
 interface CapitalPreservationScheduleProps {
-  /**
-   * Year-by-year growth matrix from InvestmentCalculator.getGrowthMatrix().
-   * Entry[i] is the balance i+1 years from today — there is no year-0 entry,
-   * so the schedule prepends one from `initialValue`.
-   */
+  /** The lane's year-end checkpoints; see PortfolioLane */
   growthMatrix: LineGraphEntry[];
-  /**
-   * Month-by-month matrix from InvestmentCalculator.getMonthlyMatrix(), on the
-   * same convention: entry[i] is the balance i+1 MONTHS from today.
-   *
-   * The monthly view prints these when they are supplied, because they are
-   * the balances the plan actually held. Without them it interpolates a
-   * straight line between year ends, which smears a mid-year step - a
-   * withdrawal starting at 0.5 years, a rollover landing there - across the
-   * whole year and shows a balance that was never reached.
-   *
-   * Optional so the panel keeps working for a caller that only has year ends;
-   * PortfolioPanel should carry the lane's monthly matrix through alongside
-   * `growthMatrix` so the real path is what gets printed.
-   */
-  monthlyMatrix?: LineGraphEntry[];
-  /**
-   * Which of each entry's two tracks the projected values are read from.
-   *
-   * The hub passes the track the rest of the screen is showing, which keeps
-   * this panel in step with the chart and the totals box. It is NOT
-   * self-evidently the right choice for a required PRICE: `currentPrice` and
-   * every other quantity compared against it are nominal, so an "Inflated"
-   * screen measures a deflated balance against a live quote. That is a
-   * separate, deliberate question about what this panel should show (audit
-   * finding 54) and is not decided by the rename that introduced this prop.
-   */
-  track: DisplayTrack;
+  /** The lane's every simulated month, for the monthly view */
+  monthlyMatrix: LineGraphEntry[];
+  /** What one month multiplies an untouched balance by, after fees */
+  monthlyGrowth: number;
   /** The lane's balance today (the calculator's starting amount) */
   initialValue: number;
   /** Holdings — those with currentPrice are included in the schedule */
@@ -270,23 +243,12 @@ interface CapitalPreservationScheduleProps {
    * This row is highlighted in purple.
    */
   withdrawalStartYear: number;
-  /**
-   * Accepted but unread. The chip these two fed compared today's balance with
-   * a withdrawal that may not begin for decades and called the difference
-   * "covered by growth" — a timing-blind duplicate of a question the hub's
-   * info panel answers from the simulated plan, and a red warning on
-   * well-funded deferred-withdrawal plans. They stay in the signature only
-   * until PortfolioPanel stops passing them.
-   */
-  projectedGain?: number;
-  /** Accepted but unread; see projectedGain */
-  monthlyWithdrawal?: number;
   /** Optional secondary withdrawal start year — highlighted in green */
   withdrawalStartYearB?: number;
-  /** Label for the primary withdrawal row (default: "A") */
-  primaryWithdrawalLabel?: string;
-  /** Label for the secondary withdrawal row (default: "B") */
-  secondaryWithdrawalLabel?: string;
+  /** Lane letter on the primary withdrawal row */
+  primaryWithdrawalLabel: string;
+  /** Lane letter on the secondary withdrawal row */
+  secondaryWithdrawalLabel: string;
 }
 
 /* ==================================================
@@ -296,10 +258,13 @@ interface CapitalPreservationScheduleProps {
 /**
  * Capital Preservation Schedule
  *
- * Shows the required share price per holding at each future date such that
- * the holding grows proportionally with the portfolio projection.
+ * Shows the share price each holding has to reach by each future date for the
+ * plan's line to hold: today's price, grown at the plan's own return after
+ * fees. Money paid in or taken out changes how many shares there are, not what
+ * each has to be worth, so it moves the balance beside the prices and not the
+ * prices themselves.
  *
- * Formula:  requiredPrice(t) = currentPrice × (projectedValue[t] / initialValue)
+ * Formula:  requiredPrice(t) = currentPrice × growth(t)
  *
  * Features:
  * - Yearly / monthly granularity toggle
@@ -310,13 +275,13 @@ interface CapitalPreservationScheduleProps {
 export default function CapitalPreservationSchedule({
   growthMatrix,
   monthlyMatrix,
-  track,
+  monthlyGrowth,
   initialValue,
   holdings,
   withdrawalStartYear,
   withdrawalStartYearB,
-  primaryWithdrawalLabel = "A",
-  secondaryWithdrawalLabel = "B",
+  primaryWithdrawalLabel,
+  secondaryWithdrawalLabel,
 }: CapitalPreservationScheduleProps) {
   const [granularity, setGranularity] = useState<ScheduleGranularity>("yearly");
   // One clock for the life of this panel, so flipping granularity or opening
@@ -347,43 +312,31 @@ export default function CapitalPreservationSchedule({
     return null;
   }
 
-  const matrix = buildScheduleMatrix({
+  const rows = buildScheduleRows({
     yearly: growthMatrix,
     monthly: monthlyMatrix,
     initialValue,
+    monthlyGrowth,
     granularity,
     today,
   });
   const withdrawalRowIdx = withdrawalRowIndex(
     withdrawalStartYear,
     granularity,
-    matrix.length,
+    rows.length,
   );
   const withdrawalRowIdxB = withdrawalRowIndex(
     withdrawalStartYearB,
     granularity,
-    matrix.length,
+    rows.length,
   );
   // Withdrawals that start at year 0 are measured against today's row
-  const withdrawalEntry = matrix[Math.max(withdrawalRowIdx, 0)];
-
-  // Status banner: how far each price is from what withdrawal start requires
-  const statusItems = pricedHoldings.map((h) => {
-    const requiredAtWithdrawal =
-      h.currentPrice! * (withdrawalEntry[track] / initialValue);
-    const pctNeeded =
-      ((requiredAtWithdrawal - h.currentPrice!) / h.currentPrice!) * 100;
-    return {
-      h,
-      requiredAtWithdrawal,
-      pctNeeded,
-      level: statusLevel(pctNeeded),
-    };
-  });
+  const { growth: growthByWithdrawal } = rows[Math.max(withdrawalRowIdx, 0)];
+  const pctNeeded = (growthByWithdrawal - 1) * 100;
+  const level = statusLevel(pctNeeded);
 
   const holdingCells = (factor: number, cell: CellVariants) =>
     pricedHoldings.map((h) => {
-      // required / currentPrice == factor, so the growth still needed is factor - 1
       const pct = (factor - 1) * 100;
       return (
         <Td key={h.symbol} {...cell} tone={growthTone(pct)}>
@@ -400,6 +353,7 @@ export default function CapitalPreservationSchedule({
         <ToggleGroup>
           <ToggleButton
             active={granularity === "yearly"}
+            aria-pressed={granularity === "yearly"}
             onClick={() => {
               setGranularity("yearly");
               setExpandedMonths(new Set());
@@ -409,6 +363,7 @@ export default function CapitalPreservationSchedule({
           </ToggleButton>
           <ToggleButton
             active={granularity === "monthly"}
+            aria-pressed={granularity === "monthly"}
             onClick={() => setGranularity("monthly")}
           >
             Monthly
@@ -417,31 +372,34 @@ export default function CapitalPreservationSchedule({
       </Header>
 
       <StatusBanner>
-        {statusItems.map(({ h, requiredAtWithdrawal, pctNeeded, level }) => (
+        {pricedHoldings.map((h) => (
           <StatusChip key={h.symbol} status={level}>
             {statusIcon(level)} {h.symbol}: needs{" "}
-            {formatPrice(requiredAtWithdrawal)} at withdrawal{" "}
-            <ChipDetail>
-              ({formatSignedPercent(pctNeeded)} from{" "}
-              {formatPrice(h.currentPrice!)})
-            </ChipDetail>
+            {formatPrice(h.currentPrice! * growthByWithdrawal)} at withdrawal (
+            {formatSignedPercent(pctNeeded)} from {formatPrice(h.currentPrice!)}
+            )
           </StatusChip>
         ))}
       </StatusBanner>
+      <HelperText>
+        Prices are what a quote would have to read on the day, so Inflated does
+        not change them. They grow at the plan's own return after fees, whatever
+        is paid in or taken out.
+      </HelperText>
 
       <TableWrap>
         <Table>
           <thead>
             <tr>
               <Th>{granularity === "monthly" ? "Month" : "Year"}</Th>
-              <Th>Portfolio Target</Th>
+              <Th>Plan Balance</Th>
               {pricedHoldings.map((h) => (
                 <Th key={h.symbol}>{h.symbol}</Th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {matrix.map((entry, idx) => {
+            {rows.map((row, idx) => {
               const isWithdrawalRow = idx === withdrawalRowIdx;
               const isWithdrawalRowB =
                 idx === withdrawalRowIdxB &&
@@ -450,19 +408,16 @@ export default function CapitalPreservationSchedule({
                 highlight: isWithdrawalRow,
                 highlightB: isWithdrawalRowB,
               };
-              const nextEntry = matrix[idx + 1];
+              const next = rows[idx + 1];
               const isExpanded =
                 granularity === "monthly" && expandedMonths.has(idx);
-              const dailyRows =
-                isExpanded && nextEntry
-                  ? interpolateDailyForMonth(entry, nextEntry)
-                  : [];
+              const days = isExpanded && next ? dailyRows(row, next) : [];
 
               return (
                 <Fragment key={idx}>
                   <tr>
                     <Td {...rowCell}>
-                      {granularity === "monthly" && nextEntry && (
+                      {granularity === "monthly" && next && (
                         <ExpandBtn
                           title={isExpanded ? "Collapse days" : "Expand days"}
                           onClick={() => toggleMonth(idx)}
@@ -471,7 +426,7 @@ export default function CapitalPreservationSchedule({
                         </ExpandBtn>
                       )}
                       {format(
-                        entry.x,
+                        row.x,
                         granularity === "monthly" ? "MMM yyyy" : "yyyy",
                       )}
                       {isWithdrawalRow && (
@@ -486,22 +441,20 @@ export default function CapitalPreservationSchedule({
                       )}
                     </Td>
                     <Td {...rowCell} tone="neutral">
-                      {formatPrice(entry[track])}
+                      {formatPrice(row.balance)}
                     </Td>
-                    {holdingCells(entry[track] / initialValue, rowCell)}
+                    {holdingCells(row.growth, rowCell)}
                   </tr>
 
-                  {dailyRows.map((dayEntry, dIdx) => (
+                  {days.map((day, dIdx) => (
                     <tr key={`${idx}-d${dIdx}`}>
                       <Td daily>
-                        &nbsp;&nbsp;&nbsp;{format(dayEntry.x, "EEE, MMM d")}
+                        &nbsp;&nbsp;&nbsp;{format(day.x, "EEE, MMM d")}
                       </Td>
                       <Td daily tone="neutral">
-                        {formatPrice(dayEntry[track])}
+                        {formatPrice(day.balance)}
                       </Td>
-                      {holdingCells(dayEntry[track] / initialValue, {
-                        daily: true,
-                      })}
+                      {holdingCells(day.growth, { daily: true })}
                     </tr>
                   ))}
                 </Fragment>

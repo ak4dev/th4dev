@@ -10,7 +10,6 @@
 
 import { isValidTH4State, normalizeState } from "./state-manager";
 import type { NormalizedState } from "./state-manager";
-import type { TH4State } from "../types/types";
 
 /* ==================================================
  * Keys
@@ -123,23 +122,82 @@ export function loadPersistedState(
   }
 }
 
-export function savePersistedState(
-  state: TH4State,
+/* ==================================================
+ * Several tabs, one record
+ * ================================================== */
+
+/** One tab's view of the stored record */
+export interface StateLink {
+  /** Writes `state`, unless it is what this tab last wrote or took in */
+  save(state: NormalizedState): void;
+  /**
+   * The state another tab has saved since this one last looked, or null when
+   * there is nothing new. `activePage` is this tab's own and is kept: saving a
+   * plan in one tab must not turn the page in another.
+   */
+  pull(activePage: string): NormalizedState | null;
+}
+
+/**
+ * Ties a tab to the stored record, so tabs that share it do not overwrite each
+ * other.
+ *
+ * Every save writes the whole state. A tab that never looked at the record
+ * again after opening therefore wrote its own old copy over whatever the
+ * others had saved since: a scenario saved in a second tab was gone as soon as
+ * the first one was touched.
+ *
+ * `save` skips a state equal to the last one seen, and that is what lets a tab
+ * take in another's change without answering it: two tabs that each re-wrote
+ * what they had just read would never stop.
+ */
+export function createStateLink(
   store: Storeish | null = storeOrNull(),
-): void {
-  if (!store) return;
-  try {
-    store.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore
-  }
+): StateLink {
+  /** The record as this tab last read or wrote it */
+  let record: string | null = null;
+  /** This tab's own state, as it was when the two last agreed */
+  let agreed: string | null = null;
+  return {
+    save(state) {
+      if (!store) return;
+      const next = JSON.stringify(state);
+      try {
+        // Unless the record has gone since: opting out purges it, and opting
+        // back in has the same state to write all over again
+        if (next === agreed && store.getItem(STORAGE_KEY) !== null) return;
+        store.setItem(STORAGE_KEY, next);
+      } catch {
+        return;
+      }
+      record = agreed = next;
+    },
+    pull(activePage) {
+      if (!store) return null;
+      let raw: string | null;
+      try {
+        raw = store.getItem(STORAGE_KEY);
+      } catch {
+        return null;
+      }
+      if (raw === null || raw === record) return null;
+      record = raw;
+      const theirs = loadPersistedState(activePage, store);
+      if (!theirs) return null;
+      const state = { ...theirs, activePage };
+      const mine = JSON.stringify(state);
+      if (mine === agreed) return null;
+      agreed = mine;
+      return state;
+    },
+  };
 }
 
 /* ==================================================
  * Write scheduling
  * ================================================== */
 
-export interface PersistScheduler<T> {
+interface PersistScheduler<T> {
   /** Queues `value`, replacing anything already queued, and (re)arms the timer */
   schedule(value: T): void;
   /** Writes the queued value now, if there is one and it is still allowed */
@@ -148,7 +206,7 @@ export interface PersistScheduler<T> {
   cancel(): void;
 }
 
-export interface PersistSchedulerOptions<T> {
+interface PersistSchedulerOptions<T> {
   write: (value: T) => void;
   /**
    * Re-checked at write time, not at schedule time: consent can be withdrawn

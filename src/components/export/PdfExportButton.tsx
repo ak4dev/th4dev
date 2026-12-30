@@ -19,6 +19,8 @@ interface PdfExportButtonProps {
   assumptions: PdfKeyValue[];
   /** Key metrics to include in the report */
   metrics: PdfKeyValue[];
+  /** True while the figures above are still being worked out */
+  waiting?: boolean;
 }
 
 /* ---------- Styled Components ---------- */
@@ -78,6 +80,7 @@ export default function PdfExportButton({
   chartSelector,
   assumptions,
   metrics,
+  waiting = false,
 }: PdfExportButtonProps) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +114,10 @@ export default function PdfExportButton({
 
   return (
     <>
-      <Button onClick={() => void handleExport()} disabled={generating}>
+      <Button
+        onClick={() => void handleExport()}
+        disabled={generating || waiting}
+      >
         {generating ? "Generating..." : "Export PDF"}
       </Button>
       {error && <ErrorText css={{ marginTop: "6px" }}>{error}</ErrorText>}

@@ -387,8 +387,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     // figure is charged inflation exactly once
     const propsA = calcProps({ yearsOfGrowth: 3, inflationPct: 10 });
     const calcA = new InvestmentCalculator(propsA);
-    const nominal = calcA.calculateGrowth().nominal;
-    const inflationAdjusted = calcA.calculateGrowth().real;
+    const { nominal, real } = calcA.calculateGrowth();
     const propsB = calcProps({
       initialAmount: 0,
       projectedGain: 0,
@@ -399,10 +398,10 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     });
     const expected = new InvestmentCalculator({
       ...propsB,
-      investmentToRoll: { nominal, inflationAdjusted },
+      investmentToRoll: nominal,
     }).calculateGrowth().real;
     const bands = runRolloverSimulation(mcFrom(propsA), mcFrom(propsB), "real");
-    expect(expected).toBe(inflationAdjusted);
+    expect(expected).toBe(real);
     expect(last(bands)).toBe(expected);
   });
 
@@ -413,8 +412,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     // track, which is why this is the scenario that pins it.
     const propsA = calcProps({ yearsOfGrowth: 5, inflationPct: 3 });
     const calcA = new InvestmentCalculator(propsA);
-    const nominal = calcA.calculateGrowth().nominal;
-    const inflationAdjusted = calcA.calculateGrowth().real;
+    const { nominal } = calcA.calculateGrowth();
     const propsB = calcProps({
       initialAmount: 50000,
       yearsOfGrowth: 15,
@@ -427,7 +425,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     for (const track of ["nominal", "real"] as const) {
       const expected = new InvestmentCalculator({
         ...propsB,
-        investmentToRoll: { nominal, inflationAdjusted },
+        investmentToRoll: nominal,
       }).calculateGrowth()[track];
       const bands = runRolloverSimulation(
         mcFrom(propsA),
@@ -464,8 +462,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
       inflationPct: 2.5,
       annualFeePct: 0.5,
     };
-    // A's ending balance is what rolls, on both tracks, exactly as the hub's
-    // endingAmounts() hands it to lane B
+    // A's ending balance is what rolls, exactly as buildLanes hands it to B
     const endsA = new InvestmentCalculator(planA).calculateGrowth();
     const planB: PlanInputs = {
       initialAmount: 50000,
@@ -478,10 +475,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
       inflationPct: 2.5,
       annualFeePct: 0.25,
       rollOver: true,
-      investmentToRoll: {
-        nominal: endsA.nominal,
-        inflationAdjusted: endsA.real,
-      },
+      investmentToRoll: endsA.nominal,
       yearOfRollover: planA.yearsOfGrowth,
     };
 
@@ -849,8 +843,8 @@ describe("depletion probability", () => {
       const saver = zeroVol({ yearsOfGrowth: 30, monthlyWithdrawal: 0 });
       for (const run of [runCombinedSimulation, runRolloverSimulation]) {
         const { a, b } = run(funded(), saver).at(-1)!.legDepletion!;
-        expect(a.depletedPct).toBe(1);
-        expect(b.depletedPct).toBe(0);
+        expect(a).toBe(1);
+        expect(b).toBe(0);
       }
       expect(
         runIndividualSimulations(funded(), saver).a.at(-1)!.depletedPct,
@@ -1518,9 +1512,7 @@ describe("two accounts, one market", () => {
         returnModel: model,
       });
       expect(
-        combined
-          .slice(0, alone.length)
-          .map((band) => band.legDepletion!.a.depletedPct),
+        combined.slice(0, alone.length).map((band) => band.legDepletion!.a),
         model,
       ).toEqual(alone.map((band) => band.depletedPct));
       // ...and in rollover mode too, where A's ending balance is the figure
@@ -1530,9 +1522,7 @@ describe("two accounts, one market", () => {
         returnModel: model,
       });
       expect(
-        rolled
-          .slice(0, alone.length)
-          .map((band) => band.legDepletion!.a.depletedPct),
+        rolled.slice(0, alone.length).map((band) => band.legDepletion!.a),
         model,
       ).toEqual(alone.map((band) => band.depletedPct));
     }
@@ -1592,8 +1582,8 @@ describe("two accounts, one market", () => {
     });
     expect(mixed.at(-1)!.p50).not.toBe(matched.at(-1)!.p50);
     // Lane A still leads its own stream either way, so its leg is the same
-    expect(mixed.map((band) => band.legDepletion!.a.depletedPct)).toEqual(
-      matched.map((band) => band.legDepletion!.a.depletedPct),
+    expect(mixed.map((band) => band.legDepletion!.a)).toEqual(
+      matched.map((band) => band.legDepletion!.a),
     );
   });
 });
@@ -1626,9 +1616,9 @@ describe("depletion is measured per account and says which", () => {
     // and each says which pool it describes.
     const bands = runCombinedSimulation(spender, saver);
     const legs = bands.at(-1)!.legDepletion!;
-    expect(legs.a.depletedPct).toBeGreaterThan(0.05);
-    expect(legs.b.depletedPct).toBe(0);
-    expect(bands.at(-1)!.depletedPct).toBe(legs.a.depletedPct);
+    expect(legs.a).toBeGreaterThan(0.05);
+    expect(legs.b).toBe(0);
+    expect(bands.at(-1)!.depletedPct).toBe(legs.a);
     // ...and the percentile it sits next to is made almost entirely of the
     // account that carries none of that risk
     expect(bands.at(-1)!.p10).toBeGreaterThan(400_000);
@@ -1641,7 +1631,7 @@ describe("depletion is measured per account and says which", () => {
     // the sum, or the average fails here rather than looking plausible.
     const bands = runCombinedSimulation(spender, saver);
     const alone = runMonteCarloSimulation(spender);
-    expect(bands.map((band) => band.legDepletion!.a.depletedPct)).toEqual(
+    expect(bands.map((band) => band.legDepletion!.a)).toEqual(
       alone.map((band) => band.depletedPct),
     );
   });
@@ -1663,20 +1653,14 @@ describe("depletion is measured per account and says which", () => {
     });
     for (const band of bothSpend) {
       const { a, b } = band.legDepletion!;
-      expect(band.depletedPct).toBeGreaterThanOrEqual(
-        Math.max(a.depletedPct, b.depletedPct),
-      );
-      expect(band.depletedPct).toBeLessThanOrEqual(
-        Math.min(1, a.depletedPct + b.depletedPct),
-      );
+      expect(band.depletedPct).toBeGreaterThanOrEqual(Math.max(a, b));
+      expect(band.depletedPct).toBeLessThanOrEqual(Math.min(1, a + b));
     }
     // And on a plan where both can fail it is strictly inside those bounds,
     // so the test above is not passing on a degenerate case
     const end = bothSpend.at(-1)!;
     const { a, b } = end.legDepletion!;
-    expect(end.depletedPct).toBeGreaterThan(
-      Math.max(a.depletedPct, b.depletedPct),
-    );
+    expect(end.depletedPct).toBeGreaterThan(Math.max(a, b));
     // ...and strictly BELOW the union two independent accounts would show.
     // This is the assertion the old engine could not have passed: with the
     // lanes drawn off disjoint stretches of one stream, the any-account
@@ -1684,9 +1668,7 @@ describe("depletion is measured per account and says which", () => {
     // what a union of independent events is. It is the cheapest end-to-end
     // proof that the coupling reaches the ruin figures and not just the
     // percentiles.
-    expect(end.depletedPct).toBeLessThan(
-      a.depletedPct + b.depletedPct - a.depletedPct * b.depletedPct,
-    );
+    expect(end.depletedPct).toBeLessThan(a + b - a * b);
   });
 
   it("counts a rollover lane that drains in its own final year", () => {
@@ -1717,10 +1699,11 @@ describe("depletion is measured per account and says which", () => {
     const rollover = runRolloverSimulation(drains, receiver);
     expect(combined.at(-1)!.depletedPct).toBe(1);
     expect(rollover.at(-1)!.depletedPct).toBe(1);
-    // A is absorbed at the roll, so its figure is dated there rather than at
-    // the horizon - the row it feeds is a closed question, not a live one
-    expect(rollover.at(-1)!.legDepletion!.a.throughMonth).toBe(36);
-    expect(rollover.at(-1)!.legDepletion!.b.throughMonth).toBe(72);
+    // A is absorbed at the roll and can fail no further, so its figure stays
+    // where the roll left it for the rest of B's life
+    const legA = rollover.map((band) => band.legDepletion!.a);
+    expect(legA.at(-1)).toBe(1);
+    expect(rollover.at(-1)!.legDepletion!.b).toBe(0);
   });
 
   it("leaves a single-lane run with no breakdown to give", () => {

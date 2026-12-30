@@ -25,8 +25,6 @@ export interface PortfolioHolding {
 export interface RequiredPricePoint {
   /** Future date for this projection point */
   date: Date;
-  /** Year offset from today (0 = current year) */
-  year: number;
   /** The price per share required on this date to preserve initial capital */
   requiredPrice: number;
 }

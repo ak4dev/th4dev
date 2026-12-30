@@ -4,7 +4,7 @@
  * Interactive budget builder where users name expenses
  * and enter monthly dollar amounts.  Shows totals,
  * category breakdown with proportional bars, and
- * optionally feeds annual expenses into FIRE.
+ * feeds annual expenses into FIRE.
  * ================================================== */
 
 import { useState, useRef } from "react";
@@ -102,7 +102,6 @@ const AddRow = styled("form", {
 const Input = styled("input", {
   ...compactModernInputStyles,
   outline: "none",
-  "&::placeholder": { color: "$comment", opacity: 0.8 },
 });
 
 const NameInput = styled(Input, {
@@ -130,6 +129,9 @@ const Select = styled("select", {
   "&:focus": { borderColor: "$cyan" },
 });
 
+/** Below this neither an item nor a category fits its parts on one line */
+const NARROW = "@media(max-width:480px)";
+
 /* --- Item list --- */
 
 const ItemList = styled("div", {
@@ -147,10 +149,13 @@ const ItemRow = styled("div", {
   borderRadius: "8px",
   padding: "8px 12px",
   animation: `${String(slideIn)} 0.2s ease`,
+  // Name and category on one line, the amount and its controls on the next
+  [NARROW]: { flexWrap: "wrap" },
 });
 
 const ItemName = styled("span", {
   flex: "2 1 0",
+  [NARROW]: { flex: "1 1 55%" },
   fontSize: "0.85rem",
   fontWeight: 500,
   color: "$foreground",
@@ -161,8 +166,9 @@ const ItemName = styled("span", {
 
 const ItemCategory = styled("span", {
   flex: "1 1 0",
+  [NARROW]: { flex: "0 1 auto", maxWidth: "35%" },
   fontSize: "0.72rem",
-  color: "$comment",
+  color: "$label",
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   overflow: "hidden",
@@ -209,13 +215,15 @@ const TotalsRow = styled("div", {
   display: "flex",
   justifyContent: "space-between",
   alignItems: "center",
+  gap: "6px",
+  flexWrap: "wrap",
   padding: "0 4px",
 });
 
 const TotalLabel = styled("span", {
   fontSize: "0.82rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
   textTransform: "uppercase",
   letterSpacing: "0.05em",
 });
@@ -246,6 +254,7 @@ const CategoryRow = styled("div", {
   display: "flex",
   alignItems: "center",
   gap: "10px",
+  [NARROW]: { flexWrap: "wrap", gap: "4px 10px" },
 });
 
 const CategoryName = styled("span", {
@@ -253,6 +262,7 @@ const CategoryName = styled("span", {
   color: "$foreground",
   minWidth: "100px",
   fontWeight: 500,
+  [NARROW]: { flex: 1, minWidth: 0 },
 });
 
 const CategoryBarBg = styled("div", {
@@ -261,6 +271,8 @@ const CategoryBarBg = styled("div", {
   backgroundColor: "$background",
   borderRadius: "3px",
   overflow: "hidden",
+  // Under its own figures, the width of the panel
+  [NARROW]: { order: 1, flex: "1 0 100%" },
 });
 
 // Theme tokens per category; the theme has fewer hues than categories,
@@ -293,14 +305,14 @@ const isCategory = (cat: string): cat is BudgetCategory =>
 const CategoryPct = styled("span", {
   fontSize: "0.72rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
   minWidth: "42px",
   textAlign: "right",
 });
 
 const CategoryAmt = styled("span", {
   fontSize: "0.72rem",
-  color: "$comment",
+  color: "$label",
   minWidth: "60px",
   textAlign: "right",
 });

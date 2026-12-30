@@ -40,7 +40,7 @@ const ChartTitle = styled("h4", {
   marginBottom: "10px",
   fontSize: "0.82rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
 });
 
 /* ==================================================
@@ -107,6 +107,8 @@ export default function PortfolioProjectionChart({
             label={{ value: "Year", position: "insideBottomRight", fill: fg }}
           />
           <YAxis
+            // Room for the axis title beside four-figure prices, not on them
+            width={92}
             tickFormatter={formatPrice}
             tick={{ fontSize: 12, fill: fg }}
             label={{

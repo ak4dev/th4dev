@@ -138,7 +138,6 @@ describe("bootstrapRouting", () => {
     const result = bootstrapRouting();
 
     expect(result.explicitPage).toBe("f");
-    expect(result.redirected).toBe(false);
     const written = w.history.replaceState.mock.calls[0][2];
     expect(written).not.toContain("p=f");
   });
@@ -156,9 +155,8 @@ describe("bootstrapRouting", () => {
       hostname: "f.local.dev",
       href: "https://f.local.dev/",
     });
-    const result = bootstrapRouting();
+    bootstrapRouting();
 
-    expect(result.redirected).toBe(true);
     expect(w.location.replace).toHaveBeenCalledWith("https://local.dev?p=f");
     // The redirect replaces the URL wholesale; no history tidying is needed
     expect(w.history.replaceState).not.toHaveBeenCalled();

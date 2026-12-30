@@ -10,30 +10,33 @@ import { useId, useState } from "react";
 import { styled } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 import {
+  DEFAULT_FIRE_CURRENT_AGE,
+  DEFAULT_FIRE_RETIREMENT_AGE,
+  DEFAULT_FIRE_SWR,
   MAX_AGE,
   MIN_AGE,
   MAX_ANNUAL_EXPENSES,
 } from "../../common/constants/app-constants";
-import { calculateFire } from "../../common/helpers/fire-calculator";
+import {
+  calculateFire,
+  type FireInputs,
+} from "../../common/helpers/fire-calculator";
 import { formatCurrency } from "../../common/helpers/format";
 import {
   numericFieldKeyAction,
   parseFieldValue,
   sanitizeNumericText,
 } from "../../common/helpers/numeric-field";
-import { PanelContainer, PanelTitle, Separator } from "../ui/primitives";
+import {
+  HelperText,
+  PanelContainer,
+  PanelTitle,
+  Separator,
+} from "../ui/primitives";
 
 /* ---------- Props ---------- */
 
-interface FirePanelProps {
-  currentSavings: number;
-  monthlySavings: number;
-  annualReturn: number;
-  inflationRate: number;
-  annualExpenses: number;
-  safeWithdrawalRate: number;
-  currentAge: number;
-  targetRetirementAge: number;
+interface FirePanelProps extends FireInputs {
   onAnnualExpensesChange: (v: number) => void;
   onSafeWithdrawalRateChange: (v: number) => void;
   onCurrentAgeChange: (v: number) => void;
@@ -63,7 +66,7 @@ const MetricCard = styled("div", {
 const MetricLabel = styled("span", {
   fontSize: "0.7rem",
   fontWeight: 600,
-  color: "$comment",
+  color: "$label",
   textTransform: "uppercase",
   letterSpacing: "0.05em",
 });
@@ -120,7 +123,7 @@ const InputCell = styled("div", {
 
 const InputLabel = styled("label", {
   fontSize: "0.72rem",
-  color: "$comment",
+  color: "$label",
   fontWeight: 500,
 });
 
@@ -223,13 +226,14 @@ export default function FirePanel({
   ...fireInputs
 }: FirePanelProps) {
   const {
-    monthlySavings,
     annualExpenses,
     safeWithdrawalRate,
     currentAge,
     targetRetirementAge,
   } = fireInputs;
   const result = calculateFire(fireInputs);
+  const onTime =
+    result.fireAge !== null && result.fireAge <= targetRetirementAge;
 
   const status =
     result.progressPct >= 100
@@ -272,7 +276,7 @@ export default function FirePanel({
           decimal
           min={1}
           max={10}
-          fallback={4}
+          fallback={DEFAULT_FIRE_SWR}
         />
         <NumField
           label="Current Age"
@@ -280,7 +284,7 @@ export default function FirePanel({
           onCommit={onCurrentAgeChange}
           min={MIN_AGE}
           max={MAX_AGE}
-          fallback={30}
+          fallback={DEFAULT_FIRE_CURRENT_AGE}
         />
         <NumField
           label="Retire at Age"
@@ -288,7 +292,7 @@ export default function FirePanel({
           onCommit={onTargetRetirementAgeChange}
           min={MIN_AGE}
           max={MAX_AGE}
-          fallback={65}
+          fallback={DEFAULT_FIRE_RETIREMENT_AGE}
         />
       </InputGrid>
 
@@ -328,13 +332,7 @@ export default function FirePanel({
         </MetricCard>
         <MetricCard>
           <MetricLabel>FIRE Age</MetricLabel>
-          <MetricValue
-            color={
-              result.fireAge !== null && result.fireAge <= targetRetirementAge
-                ? "green"
-                : "orange"
-            }
-          >
+          <MetricValue color={onTime ? "green" : "orange"}>
             {result.fireAge !== null ? result.fireAge : "N/A"}
           </MetricValue>
         </MetricCard>
@@ -347,18 +345,17 @@ export default function FirePanel({
         {result.monthlySavingsNeeded !== null && (
           <MetricCard>
             <MetricLabel>Monthly Needed (by {targetRetirementAge})</MetricLabel>
-            <MetricValue
-              color={
-                result.monthlySavingsNeeded <= monthlySavings
-                  ? "green"
-                  : "orange"
-              }
-            >
+            <MetricValue color={onTime ? "green" : "orange"}>
               {formatCurrency(result.monthlySavingsNeeded)}/mo
             </MetricValue>
           </MetricCard>
         )}
       </MetricsGrid>
+      <HelperText css={{ marginTop: "12px" }}>
+        Savings follow the plan above: each investment at its own return after
+        fees, with contributions that stay level and stop when the plan says.
+        Its withdrawals are left out.
+      </HelperText>
     </PanelContainer>
   );
 }

@@ -2,71 +2,94 @@
  * Capital Preservation Schedule Rows
  * ================================================== */
 
+import { addDays } from "date-fns/addDays";
+import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
+import { differenceInCalendarMonths } from "date-fns/differenceInCalendarMonths";
 import type { LineGraphEntry } from "../types/types";
-import { interpolateMonthly } from "./interpolate-monthly";
-import { planAnchor } from "./investment-growth-calculator";
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
 
 export type ScheduleGranularity = "yearly" | "monthly";
 
-export interface ScheduleMatrixInputs {
+/**
+ * One row of the schedule. Both figures are NOMINAL whatever the Inflated
+ * toggle says: a required price is read against a live quote, and a quote is
+ * never in today's dollars.
+ */
+export interface ScheduleRow {
+  x: Date;
+  /** What the plan holds on that date */
+  balance: number;
   /**
-   * Year-end checkpoints, `InvestmentCalculator.getGrowthMatrix()`: entry k
-   * is the balance at the end of year k+1.
-   */
-  yearly: LineGraphEntry[];
-  /**
-   * Every simulated month, `InvestmentCalculator.getMonthlyMatrix()`: entry k
-   * is the balance at the end of month k+1.
+   * What a dollar left alone since today has become, at the plan's own return
+   * after fees. It is what a share price has to do for the plan to hold.
    *
-   * The monthly view uses these when they are given, because they are the
-   * balances the plan actually held. Without them it falls back to
-   * interpolating a straight line between year ends, which is close on a
-   * smooth curve but smears any mid-year step - a withdrawal that starts at
-   * 0.5 years, a rollover that lands there - across the whole year.
+   * Not `balance / today's balance`, which is what the schedule used to scale
+   * prices by. That ratio also moves when money is paid in or taken out, so a
+   * plan adding $1,000 a month to $10,000 told its shares to rise nineteenfold
+   * in ten years, for a return of 7%.
    */
-  monthly?: LineGraphEntry[];
+  growth: number;
+}
+
+export interface ScheduleInputs {
+  /** Year-end checkpoints, `InvestmentCalculator.getGrowthMatrix()` */
+  yearly: LineGraphEntry[];
+  /** Every simulated month, `InvestmentCalculator.getMonthlyMatrix()` */
+  monthly: LineGraphEntry[];
   /** The lane's balance today, which becomes the prepended row-0 value */
   initialValue: number;
+  /** What one month multiplies an untouched balance by (monthlyGrowth) */
+  monthlyGrowth: number;
   granularity: ScheduleGranularity;
-  /**
-   * The plan's anchor, used to date the synthetic today row. Pass the SAME
-   * anchor the matrices were simulated against; the default reads the clock
-   * afresh and can disagree with them across midnight.
-   */
-  today?: Date;
+  /** The anchor the matrices were simulated against */
+  today: Date;
 }
 
 /**
- * Builds the schedule timeline so that row index == years (or months) from
- * today. Neither matrix has a today entry - `[k]` is the end of period k+1 -
- * so a synthetic row-0 holding the lane's starting balance is prepended to
- * whichever one the granularity selects.
+ * Builds the schedule so that row index == years (or months) from today.
+ * Neither matrix has a today entry - `[k]` is the end of period k+1 - so one
+ * holding the lane's starting balance is prepended.
  */
-export function buildScheduleMatrix({
+export function buildScheduleRows({
   yearly,
   monthly,
   initialValue,
+  monthlyGrowth,
   granularity,
-  today = planAnchor(),
-}: ScheduleMatrixInputs): LineGraphEntry[] {
-  // No time has passed at the today row, so the deflator is 1 and the two
-  // tracks hold the same opening balance.
-  const openingRow: LineGraphEntry = {
-    x: today,
-    nominal: initialValue,
-    real: initialValue,
-  };
-  if (granularity === "yearly") return [openingRow, ...yearly];
-  return monthly
-    ? [openingRow, ...monthly]
-    : interpolateMonthly([openingRow, ...yearly]);
+  today,
+}: ScheduleInputs): ScheduleRow[] {
+  return [
+    { x: today, balance: initialValue, growth: 1 },
+    ...(granularity === "yearly" ? yearly : monthly).map(({ x, nominal }) => ({
+      x,
+      balance: nominal,
+      // Counted off the date, not the index: a horizon of 10.5 years ends its
+      // yearly rows half a year after the one before
+      growth: monthlyGrowth ** differenceInCalendarMonths(x, today),
+    })),
+  ];
 }
 
 /**
- * Row of a schedule matrix at which withdrawals start (rounded so fractional
- * years map to a real row and clamped to the last row), or -1 when they never
- * start.
+ * One row per calendar day from `from` up to (not including) `to`, on a
+ * straight line between them. The span is the real number of days between the
+ * two rows, so rows anchored late in a month (e.g. Jan 31 -> Feb 28) neither
+ * overshoot nor fall short of the next row.
+ */
+export function dailyRows(from: ScheduleRow, to: ScheduleRow): ScheduleRow[] {
+  const days = Math.max(1, differenceInCalendarDays(to.x, from.x));
+  return Array.from({ length: days }, (_, d) => ({
+    x: addDays(from.x, d),
+    balance: Math.floor(
+      from.balance + ((to.balance - from.balance) * d) / days,
+    ),
+    growth: from.growth + ((to.growth - from.growth) * d) / days,
+  }));
+}
+
+/**
+ * Row of a schedule at which withdrawals start (rounded so fractional years
+ * map to a real row and clamped to the last row), or -1 when they never start.
  */
 export function withdrawalRowIndex(
   startYear: number | undefined,

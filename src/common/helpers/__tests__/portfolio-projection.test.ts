@@ -1,9 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { computePortfolioProjection } from "../portfolio-projection";
+import {
+  computePortfolioProjection,
+  targetPriceNow,
+} from "../portfolio-projection";
+import { InvestmentCalculator } from "../investment-growth-calculator";
 import type { PortfolioHolding } from "../../types/portfolio-types";
+import type { PlanInputs } from "../../types/types";
 
 const holding = (
-  overrides: Partial<PortfolioHolding> & { symbol?: string } = {},
+  overrides: Partial<PortfolioHolding> = {},
 ): PortfolioHolding => ({
   symbol: "AAPL",
   allocationPct: 100,
@@ -11,282 +16,194 @@ const holding = (
   ...overrides,
 });
 
-describe("computePortfolioProjection - deferred withdrawals", () => {
-  const holding = {
-    symbol: "VOO",
-    allocationPct: 100,
-    currentPrice: 500,
-  };
+/** `months` months of `amount`, starting after `wait` months of nothing */
+const paying = (amount: number, months: number, wait = 0): number[] => [
+  ...Array<number>(wait).fill(0),
+  ...Array<number>(months).fill(amount),
+];
 
-  it("requires nothing extra of a holding before withdrawals begin", () => {
-    // $500,000 drawn at $4,000/mo, but not for twenty years. The chart used
-    // to bill every year from today, demanding a 9.6% gain by next year for
-    // spending two decades away and $1,940 a share by year 30 against the
-    // $980 its own definition gives.
-    const result = computePortfolioProjection({
-      holdings: [holding],
-      totalPortfolioValue: 500000,
-      monthlyWithdrawal: 4000,
-      withdrawalStartYear: 20,
-      yearsForward: 30,
-    });
-    const at = (year: number) =>
-      result["VOO"].find((p) => p.year === year)?.requiredPrice;
+/** Year-by-year required prices of one holding of everything */
+const prices = (
+  outflow: number[],
+  yearsForward: number,
+  h: Partial<PortfolioHolding> = {},
+  totalPortfolioValue = 10000,
+) =>
+  computePortfolioProjection({
+    holdings: [holding(h)],
+    totalPortfolioValue,
+    outflow,
+    yearsForward,
+  }).AAPL?.map((point) => point.requiredPrice);
 
-    // Nothing has been drawn yet, so today's price is all the plan needs
-    expect(at(0)).toBe(500);
-    expect(at(1)).toBe(500);
-    expect(at(19)).toBe(500);
-    // From year 20 the requirement rises with what is actually withdrawn:
-    // ten years of $48,000 over 1,000 shares
-    expect(at(20)).toBe(500);
-    expect(at(30)).toBe(980);
+/** To the cent and well past it, but not to the last bit */
+const expectPrices = (actual: number[], expected: number[]) => {
+  expect(actual).toHaveLength(expected.length);
+  actual.forEach((price, i) => expect(price).toBeCloseTo(expected[i], 10));
+};
+
+/** What a real plan asks its account to pay out, by month */
+const outflowOf = (plan: Partial<PlanInputs>): number[] => {
+  const calc = new InvestmentCalculator({
+    initialAmount: 500000,
+    projectedGain: 7,
+    yearsOfGrowth: 30,
+    monthlyContribution: 0,
+    monthlyWithdrawal: 0,
+    withdrawalStartYear: 0,
+    inflationPct: 0,
+    ...plan,
   });
-
-  it("carries a fractional start year as the slider steps it", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding],
-      totalPortfolioValue: 500000,
-      monthlyWithdrawal: 1000,
-      withdrawalStartYear: 10.5,
-      yearsForward: 12,
-    });
-    const at = (year: number) =>
-      result["VOO"].find((p) => p.year === year)?.requiredPrice;
-    expect(at(10)).toBe(500);
-    // Half a year of $1,000 over 1,000 shares
-    expect(at(11)).toBeCloseTo(506, 6);
-    expect(at(12)).toBeCloseTo(518, 6);
-  });
-
-  it("bills from today when withdrawals start immediately", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding],
-      totalPortfolioValue: 500000,
-      monthlyWithdrawal: 4000,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
-    });
-    const at = (year: number) =>
-      result["VOO"].find((p) => p.year === year)?.requiredPrice;
-    expect(at(0)).toBe(500);
-    expect(at(1)).toBe(548);
-    expect(at(2)).toBe(596);
-  });
-});
-
-describe("computePortfolioProjection - early access", () => {
-  const required = (earlyOutflow?: number[]) =>
-    computePortfolioProjection({
-      holdings: [{ symbol: "AAA", allocationPct: 50, currentPrice: 10 }],
-      totalPortfolioValue: 100_000,
-      monthlyWithdrawal: 1_000,
-      withdrawalStartYear: 2,
-      earlyOutflow,
-      yearsForward: 3,
-    }).AAA.map((point) => point.requiredPrice);
-
-  it("counts money taken out before withdrawals begin", () => {
-    // $500 a month for the two years before withdrawals start: $6,000 a year
-    // on $100,000 asks 6% more of the price each year, then the ordinary
-    // $12,000 a year takes over on top of it
-    const early = Array.from({ length: 36 }, (_, m) => (m < 24 ? 500 : 0));
-    required(early).forEach((price, year) =>
-      expect(price).toBeCloseTo([10, 10.6, 11.2, 12.4][year], 10),
-    );
-    required().forEach((price, year) =>
-      expect(price).toBeCloseTo([10, 10, 10, 11.2][year], 10),
-    );
-  });
-});
+  calc.calculateGrowth();
+  return calc.getOutflowSchedule();
+};
 
 describe("computePortfolioProjection", () => {
-  it("returns empty object when holdings have no currentPrice", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ currentPrice: undefined })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 5,
-    });
-    expect(Object.keys(result)).toHaveLength(0);
+  it("asks for the initial value plus everything paid out", () => {
+    // $100 a month out of $10,000 is 12% of it a year
+    expectPrices(prices(paying(100, 24), 2), [100, 112, 124]);
   });
 
-  it("skips holdings with zero or negative currentPrice", () => {
-    const result = computePortfolioProjection({
-      holdings: [
-        holding({ currentPrice: 0 }),
-        holding({ symbol: "MSFT", currentPrice: -5 }),
-      ],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
-    });
-    expect(Object.keys(result)).toHaveLength(0);
+  it("requires nothing extra of a holding before money comes out", () => {
+    // $4,000 a month from $500,000, but not for twenty years. The chart used
+    // to bill every year from today
+    const at = prices(
+      outflowOf({ monthlyWithdrawal: 4000, withdrawalStartYear: 20 }),
+      30,
+      { currentPrice: 500 },
+      500000,
+    );
+    expect([at[0], at[1], at[19], at[20]]).toEqual([500, 500, 500, 500]);
+    // Ten years of $48,000 over 1,000 shares
+    expect(at[30]).toBe(980);
   });
 
-  it("skips holdings with zero allocationPct", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ allocationPct: 0 })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
-    });
-    expect(Object.keys(result)).toHaveLength(0);
+  it("carries a start in the middle of a year", () => {
+    const at = prices(paying(1000, 18, 126), 12, { currentPrice: 500 }, 5e5);
+    expect(at[10]).toBe(500);
+    // Half a year of $1,000 over 1,000 shares
+    expect(at[11]).toBeCloseTo(506, 6);
+    expect(at[12]).toBeCloseTo(518, 6);
   });
 
-  it("produces yearsForward+1 data points per holding", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding()],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 5,
-    });
-    expect(result["AAPL"]).toHaveLength(6);
+  it("follows a withdrawal that rises with prices", () => {
+    // Held flat, as it used to be, an indexed $2,000 a month asked $244 of the
+    // share at year 30. The plan needs $331.
+    const plan = { monthlyWithdrawal: 2000, inflationPct: 3 };
+    const year30 = (more: Partial<PlanInputs>) =>
+      prices(outflowOf({ ...plan, ...more }), 30, {}, 500000)[30];
+    expect(year30({})).toBeCloseTo(244, 6);
+    expect(year30({ spendingKeepsPace: true })).toBeCloseTo(331.49, 2);
   });
 
-  it("year-0 required price equals the current price", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ currentPrice: 150 })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 3,
-    });
-    expect(result["AAPL"][0].requiredPrice).toBe(150);
+  it("goes on asking after the account has run dry", () => {
+    // The plan still needs the money. Read off what was PAID, the required
+    // price would have levelled out at the moment the plan failed
+    const at = prices(
+      outflowOf({ initialAmount: 100000, monthlyWithdrawal: 2000 }),
+      30,
+      {},
+      100000,
+    );
+    expect(at[30]).toBeCloseTo(100 * (1 + (2000 * 360) / 100000), 6);
   });
 
-  // Formula: requiredPrice(y) = currentPrice × (1 + y×12×withdrawalShare / allocationValue)
-  // With 100% allocation, $10 000 portfolio, $100/month withdrawal, $100 price:
-  //   allocationValue = 10000, shares = 100, monthlyWithdrawalShare = 100
-  //   year 1: (10000 + 1×12×100) / 100 = 11200 / 100 = 112
-  it("year-1 required price matches formula", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ currentPrice: 100, allocationPct: 100 })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
+  it("counts early draws, and the tax on converting, before withdrawals begin", () => {
+    const outflow = outflowOf({
+      withdrawalStartYear: 10,
+      withdrawalTaxPct: 20,
+      earlyAccess: {
+        monthlyDraw: 500,
+        startYear: 0,
+        rothBasis: 60000,
+        annualConversion: 10000,
+      },
     });
-    expect(result["AAPL"][1].requiredPrice).toBe(112);
+    // The first month pays the draw and 20% of the first conversion
+    expect(outflow[0]).toBe(500 + 2000);
+    expect(outflow[1]).toBe(500);
+    // An early draw out of reach sells nothing, so it asks nothing: once the
+    // Roth money is gone, only the ladder's own rungs are paid
+    expect(outflow.slice(0, 120).every((month) => month <= 2500)).toBe(true);
   });
 
-  it("required price is non-decreasing with positive withdrawal", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding()],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 200,
-      withdrawalStartYear: 0,
-      yearsForward: 10,
-    });
-    const prices = result["AAPL"].map((p) => p.requiredPrice);
-    for (let i = 1; i < prices.length; i++) {
-      expect(prices[i]).toBeGreaterThanOrEqual(prices[i - 1]);
-    }
-  });
-
-  it("handles multiple holdings independently", () => {
+  it("splits the same rise across every holding", () => {
     const result = computePortfolioProjection({
       holdings: [
         holding({ symbol: "AAPL", allocationPct: 60, currentPrice: 100 }),
         holding({ symbol: "GOOG", allocationPct: 40, currentPrice: 200 }),
       ],
       totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
+      outflow: paying(100, 36),
       yearsForward: 3,
     });
-    expect(result["AAPL"]).toHaveLength(4);
-    expect(result["GOOG"]).toHaveLength(4);
-    // Year-0 required prices equal their respective current prices
-    expect(result["AAPL"][0].requiredPrice).toBe(100);
-    expect(result["GOOG"][0].requiredPrice).toBe(200);
+    expectPrices(
+      result.AAPL.map((p) => p.requiredPrice),
+      [100, 112, 124, 136],
+    );
+    expectPrices(
+      result.GOOG.map((p) => p.requiredPrice),
+      [200, 224, 248, 272],
+    );
   });
 
-  it("year property on each point matches its index", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding()],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 50,
-      withdrawalStartYear: 0,
-      yearsForward: 4,
-    });
-    result["AAPL"].forEach((pt, i) => {
-      expect(pt.year).toBe(i);
-    });
+  it("asks nothing more of a plan that pays nothing out", () => {
+    expect(prices([], 3)).toEqual([100, 100, 100, 100]);
+  });
+
+  it("gives one point a year, today included", () => {
+    expect(prices([], 5)).toHaveLength(6);
+    expect(prices([], 5.5)).toHaveLength(6);
+  });
+
+  it("skips a holding with no usable price or allocation", () => {
+    for (const bad of [
+      { currentPrice: undefined },
+      { currentPrice: 0 },
+      { currentPrice: -5 },
+      { allocationPct: 0 },
+      { allocationPct: -50 },
+    ]) {
+      expect(prices(paying(100, 12), 2, bad)).toBeUndefined();
+    }
+  });
+
+  it("answers nothing for a portfolio worth nothing", () => {
+    expect(prices(paying(100, 12), 2, {}, 0)).toBeUndefined();
   });
 });
 
-// ── additional edge cases ─────────────────────────────────────────────────────
+describe("targetPriceNow", () => {
+  const pinned = "2026-01-01T00:00:00.000Z";
+  const now = Date.parse("2028-01-02T00:00:00.000Z");
+  const held = holding({ startPrice: 80, projectionStartDate: pinned });
 
-describe("computePortfolioProjection – edge cases", () => {
-  it("multiple holdings with allocations summing to 100%", () => {
-    const result = computePortfolioProjection({
-      holdings: [
-        holding({ symbol: "AAPL", allocationPct: 50, currentPrice: 100 }),
-        holding({ symbol: "MSFT", allocationPct: 30, currentPrice: 200 }),
-        holding({ symbol: "GOOG", allocationPct: 20, currentPrice: 150 }),
-      ],
-      totalPortfolioValue: 100000,
-      monthlyWithdrawal: 500,
-      withdrawalStartYear: 0,
-      yearsForward: 3,
-    });
-    expect(Object.keys(result)).toHaveLength(3);
-    expect(result["AAPL"]).toHaveLength(4);
-    expect(result["MSFT"]).toHaveLength(4);
-    expect(result["GOOG"]).toHaveLength(4);
-    // Year-0 required prices match current prices
-    expect(result["AAPL"][0].requiredPrice).toBe(100);
-    expect(result["MSFT"][0].requiredPrice).toBe(200);
-    expect(result["GOOG"][0].requiredPrice).toBe(150);
+  it("adds what the plan has paid out since the price was pinned", () => {
+    // Two years of $100 a month out of $10,000 is 24% on top of $80
+    expect(targetPriceNow(held, 10000, paying(100, 60), now)).toBeCloseTo(
+      99.2,
+      10,
+    );
   });
 
-  it("year-0 requiredPrice equals currentPrice exactly", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ currentPrice: 42.5 })],
-      totalPortfolioValue: 5000,
-      monthlyWithdrawal: 200,
-      withdrawalStartYear: 0,
-      yearsForward: 5,
-    });
-    expect(result["AAPL"][0].requiredPrice).toBe(42.5);
+  it("is the start price until the plan starts paying", () => {
+    expect(targetPriceNow(held, 10000, paying(100, 60, 60), now)).toBe(80);
   });
 
-  it("zero monthlyWithdrawal keeps requiredPrice constant across all years", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ currentPrice: 100 })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 0,
-      withdrawalStartYear: 0,
-      yearsForward: 10,
-    });
-    const prices = result["AAPL"].map((p) => p.requiredPrice);
-    prices.forEach((p) => expect(p).toBe(100));
+  it("falls back to what is known of the holding", () => {
+    expect(targetPriceNow(holding(), 10000, [], now)).toBe(100);
+    expect(targetPriceNow(holding({ startPrice: 80 }), 10000, [], now)).toBe(
+      80,
+    );
+    expect(targetPriceNow(held, 0, paying(100, 60), now)).toBe(80);
+    expect(
+      targetPriceNow(holding({ currentPrice: undefined }), 10000, [], now),
+    ).toBeUndefined();
   });
 
-  it("skips holdings with negative allocationPct", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding({ allocationPct: -50 })],
-      totalPortfolioValue: 10000,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
-    });
-    expect(Object.keys(result)).toHaveLength(0);
-  });
-
-  it("skips holdings when totalPortfolioValue is zero", () => {
-    const result = computePortfolioProjection({
-      holdings: [holding()],
-      totalPortfolioValue: 0,
-      monthlyWithdrawal: 100,
-      withdrawalStartYear: 0,
-      yearsForward: 2,
-    });
-    expect(Object.keys(result)).toHaveLength(0);
+  it("does not run backwards for a clock set before the pinning", () => {
+    expect(
+      targetPriceNow(held, 10000, paying(100, 60), Date.parse("2025-06-01")),
+    ).toBe(80);
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { ChangeEvent, KeyboardEvent } from "react";
+import type { ChangeEvent, FocusEvent, KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   numericFieldKeyAction,
   parseFieldValue,
@@ -55,9 +56,26 @@ export function useDraftField({
     setDraft(keepEditing && value !== "revert" ? String(value) : null);
   };
 
+  /**
+   * Swaps the formatted text for the editable one, and selects it again.
+   *
+   * Tabbing into a box selects what it holds, so that typing replaces it. The
+   * swap threw that selection away and left the caret at the end: Tab, then
+   * 77000, turned $10,000 into $1,000,077,000. It has to happen inside the
+   * event, before the first key can arrive. A click still puts the caret where
+   * it lands, because the browser does that after the focus.
+   */
+  const startEditing =
+    seed &&
+    ((e: FocusEvent<HTMLInputElement>) => {
+      const box = e.currentTarget;
+      flushSync(() => setDraft(seed()));
+      box.select();
+    });
+
   return {
     value: draft ?? display,
-    onFocus: seed && (() => setDraft(seed())),
+    onFocus: startEditing,
     onChange: (e: ChangeEvent<HTMLInputElement>) =>
       setDraft(sanitizeNumericText(e.target.value, policy.decimal)),
     onBlur: () => commitDraft(),

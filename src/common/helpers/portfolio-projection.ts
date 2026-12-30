@@ -6,7 +6,6 @@ import { addYears } from "date-fns/addYears";
 import type {
   PortfolioHolding,
   PortfolioProjection,
-  RequiredPricePoint,
 } from "../types/portfolio-types";
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
 
@@ -15,128 +14,124 @@ import { MONTHS_PER_YEAR } from "../constants/app-constants";
  * ================================================== */
 
 /**
- * What this projection needs, in the plan's vocabulary where it shares one.
+ * What this projection needs of the holdings and the plan.
  *
- * `monthlyWithdrawal` IS PlanInputs.monthlyWithdrawal - the same quantity, in
- * the same units (USD per month, nominal), under the same name, so a reader
- * moving between this file and the engines does not have to check.
- *
- * The other three deliberately keep their own names because they are not plan
- * fields: `totalPortfolioValue` is the value of the whole holdings basket
- * rather than one lane's opening balance, `yearsForward` is how far this chart
- * is drawn rather than a horizon anything is simulated over, and `holdings` has
- * no counterpart at all. Forcing them into the shared shape would say they are
- * interchangeable with plan inputs, and they are not.
+ * `totalPortfolioValue` is the value of the whole holdings basket and
+ * `yearsForward` how far this chart is drawn, so neither borrows a plan
+ * field's name. `outflow` is the engine's own record: rebuilding it here from
+ * a monthly figure and a start year is what used to hold an indexed withdrawal
+ * flat, and asked $244 of a share the plan needed at $331.
  */
-export interface ProjectionParams {
+interface ProjectionParams {
   /** Holdings that have a currentPrice set */
   holdings: PortfolioHolding[];
   /** Total portfolio value in USD today */
   totalPortfolioValue: number;
-  /** Total monthly withdrawal across the whole portfolio in USD (PlanInputs.monthlyWithdrawal) */
-  monthlyWithdrawal: number;
   /**
-   * Years from today at which withdrawals begin (PlanInputs.withdrawalStartYear).
-   *
-   * Required rather than optional, and deliberately so: the panel already held
-   * this figure and simply did not pass it, so the chart billed every plan for
-   * withdrawals from day one and demanded roughly twice the share price a
-   * deferred-withdrawal plan actually needs. A caller that forgets it now
-   * fails to compile instead of drawing a wrong line.
+   * What the plan needs paid out in each month from today, in nominal dollars
+   * (InvestmentCalculator.getOutflowSchedule)
    */
-  withdrawalStartYear: number;
-  /**
-   * What early access took out of the account in each month from today, before
-   * those withdrawals begin (InvestmentCalculator.getEarlyOutflowSchedule).
-   * Absent means none.
-   */
-  earlyOutflow?: readonly number[];
+  outflow: readonly number[];
   /** Number of years forward to project */
   yearsForward: number;
 }
 
-/** Total taken out early in the first `years` years; whole months only */
-export const drawnEarly = (
-  earlyOutflow: readonly number[],
-  years: number,
-): number =>
-  earlyOutflow
+/** Total paid out over the first `years` years; whole months only */
+const paidOutBy = (outflow: readonly number[], years: number): number =>
+  outflow
     .slice(0, Math.floor(years * MONTHS_PER_YEAR))
     .reduce((sum, amount) => sum + amount, 0);
+
+/**
+ * What a share has to be worth, as a multiple of what it was worth at the
+ * start, for the holding still to be worth its initial value plus everything
+ * paid out of it since. Every holding pays its allocated share of each
+ * withdrawal, so the multiple is the same for all of them.
+ */
+const requiredMultiple = (
+  outflow: readonly number[],
+  years: number,
+  totalPortfolioValue: number,
+): number => 1 + paidOutBy(outflow, years) / totalPortfolioValue;
 
 /* ==================================================
  * Projection Calculator
  * ================================================== */
 
 /**
- * For each holding with a known price, computes the required share price at each
- * future year-end such that the holding's value exactly equals its initial allocation
- * value plus all withdrawals drawn from it to that date.
+ * For each holding with a known price, the share price required at each future
+ * year-end so that the holding is worth its initial value plus everything the
+ * plan has paid out of it to that date:
  *
- * Formula (year y), where `drawn` is the years actually spent withdrawing:
- *   allocationValue  = totalPortfolioValue × (allocationPct / 100)
- *   shares           = allocationValue / currentPrice
- *   withdrawalShare  = monthlyWithdrawal × (allocationPct / 100)
- *   drawn(y)         = max(0, y - withdrawalStartYear)
- *   early(y)         = early access's outflow to year y × (allocationPct / 100)
- *   requiredPrice(y) = (allocationValue + early + drawn × 12 × withdrawalShare) / shares
- *                    = currentPrice × (1 + (early + drawn × 12 × withdrawalShare) / allocationValue)
+ *   requiredPrice(y) = currentPrice x (1 + paid out by year y / portfolio value)
  *
- * Before withdrawals begin nothing has been drawn, so the required price is
- * simply today's price: a plan that starts spending in twenty years does not
- * need its holdings to have grown by next year. Fractional start years are
- * carried as they are, which matches the month the engine actually starts
- * paying (the slider steps in half years).
+ * Until money starts coming out the required price is simply today's: a plan
+ * that starts spending in twenty years does not need its holdings to have
+ * grown by next year.
  *
- * Holdings without a currentPrice are skipped.
+ * Holdings without a usable price or allocation are skipped.
  */
-export function computePortfolioProjection(
-  params: ProjectionParams,
-): PortfolioProjection {
-  const {
-    holdings,
-    totalPortfolioValue,
-    monthlyWithdrawal,
-    withdrawalStartYear,
-    earlyOutflow = [],
-    yearsForward,
-  } = params;
-  const today = new Date();
+export function computePortfolioProjection({
+  holdings,
+  totalPortfolioValue,
+  outflow,
+  yearsForward,
+}: ProjectionParams): PortfolioProjection {
   const result: PortfolioProjection = {};
+  if (!(totalPortfolioValue > 0)) return result;
+  const today = new Date();
+  const years = Array.from(
+    { length: Math.floor(yearsForward) + 1 },
+    (_, year) => ({
+      date: addYears(today, year),
+      multiple: requiredMultiple(outflow, year, totalPortfolioValue),
+    }),
+  );
 
-  for (const holding of holdings) {
-    if (
-      holding.currentPrice == null ||
-      holding.currentPrice <= 0 ||
-      holding.allocationPct <= 0
-    ) {
+  for (const { symbol, currentPrice, allocationPct } of holdings) {
+    if (currentPrice === undefined || currentPrice <= 0 || allocationPct <= 0) {
       continue;
     }
-
-    const allocationValue = totalPortfolioValue * (holding.allocationPct / 100);
-    if (allocationValue <= 0) continue;
-    const shares = allocationValue / holding.currentPrice;
-    const monthlyWithdrawalShare =
-      monthlyWithdrawal * (holding.allocationPct / 100);
-
-    const points: RequiredPricePoint[] = [];
-
-    for (let year = 0; year <= yearsForward; year++) {
-      const yearsDrawing = Math.max(0, year - withdrawalStartYear);
-      const cumulativeWithdrawals =
-        yearsDrawing * MONTHS_PER_YEAR * monthlyWithdrawalShare +
-        drawnEarly(earlyOutflow, year) * (holding.allocationPct / 100);
-      const requiredPrice = (allocationValue + cumulativeWithdrawals) / shares;
-
-      points.push({
-        date: addYears(today, year),
-        year,
-        requiredPrice: Math.max(0, requiredPrice),
-      });
-    }
-
-    result[holding.symbol] = points;
+    result[symbol] = years.map(({ date, multiple }) => ({
+      date,
+      requiredPrice: currentPrice * multiple,
+    }));
   }
-
   return result;
+}
+
+/* ==================================================
+ * Target price today
+ * ================================================== */
+
+const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+
+/**
+ * The price a holding should have reached by now: the same rule, measured from
+ * the day its start price was pinned.
+ *
+ * The outflow is counted forward from today while the elapsed time counts
+ * forward from the pinning, so the plan's coming months stand in for the ones
+ * already gone. A plan whose spending has not begun has paid nothing out, and
+ * its target is simply the price it started at.
+ *
+ * @returns The target, or undefined when the holding has no price at all
+ */
+export function targetPriceNow(
+  { startPrice, projectionStartDate, currentPrice }: PortfolioHolding,
+  totalPortfolioValue: number,
+  outflow: readonly number[],
+  now: number = Date.now(),
+): number | undefined {
+  if (startPrice === undefined) return currentPrice;
+  if (projectionStartDate === undefined || !(totalPortfolioValue > 0)) {
+    return startPrice;
+  }
+  const elapsedYears = Math.max(
+    0,
+    (now - new Date(projectionStartDate).getTime()) / MS_PER_YEAR,
+  );
+  return (
+    startPrice * requiredMultiple(outflow, elapsedYears, totalPortfolioValue)
+  );
 }

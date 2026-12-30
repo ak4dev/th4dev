@@ -65,13 +65,13 @@ const Body = styled("p", {
 const Note = styled("p", {
   margin: "0.75rem 0 0",
   fontSize: "0.75rem",
-  color: "$comment",
+  color: "$label",
 });
 
 const Details = styled("details", {
   margin: "0 0 1.25rem",
   fontSize: "0.75rem",
-  color: "$comment",
+  color: "$label",
   "& summary": { cursor: "pointer" },
   "& pre": {
     marginTop: "0.5rem",
@@ -99,26 +99,7 @@ const ButtonRow = styled("div", {
   gap: "0.5rem",
 });
 
-// ActionButton/SecondaryButton are declared with `all: unset`, which suppresses
-// the user agent's focus ring. This screen is reached by keyboard as often as
-// by mouse, so put one back for the three buttons on it.
-const PrimaryButton = styled(ActionButton, {
-  "&:focus-visible": {
-    outline: "2px solid $colors$cyan",
-    outlineOffset: 2,
-    borderRadius: 5,
-  },
-});
-
-const NeutralButton = styled(SecondaryButton, {
-  "&:focus-visible": {
-    outline: "2px solid $colors$cyan",
-    outlineOffset: 2,
-    borderRadius: 5,
-  },
-});
-
-const DangerButton = styled(NeutralButton, {
+const DangerButton = styled(SecondaryButton, {
   backgroundColor: "$red",
   color: "$background",
   fontWeight: 600,
@@ -229,47 +210,47 @@ export default class ErrorBoundary extends Component<Props, State> {
           )}
 
           <ButtonRow>
-            <PrimaryButton
+            <ActionButton
               type="button"
               onClick={this.handleDownload}
               disabled={!stored}
             >
               {downloaded ? "Download again" : "Download my data"}
-            </PrimaryButton>
+            </ActionButton>
 
             {confirmingReset ? (
               <>
                 <DangerButton type="button" onClick={this.handleReset}>
                   Delete saved data and reload
                 </DangerButton>
-                <NeutralButton
+                <SecondaryButton
                   type="button"
                   onClick={() => {
                     this.setState({ confirmingReset: false });
                   }}
                 >
                   Keep it
-                </NeutralButton>
+                </SecondaryButton>
               </>
             ) : (
-              <NeutralButton
+              <SecondaryButton
                 type="button"
                 onClick={() => {
                   this.setState({ confirmingReset: true });
                 }}
               >
                 Reset stored data
-              </NeutralButton>
+              </SecondaryButton>
             )}
 
-            <NeutralButton
+            <SecondaryButton
               type="button"
               onClick={() => {
                 window.location.reload();
               }}
             >
               Reload
-            </NeutralButton>
+            </SecondaryButton>
           </ButtonRow>
 
           {!stored && (

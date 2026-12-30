@@ -19,12 +19,14 @@ import * as Icons from "@radix-ui/react-icons";
 import * as Popover from "@radix-ui/react-popover";
 import * as Switch from "@radix-ui/react-switch";
 import { styled } from "../../../stitches.config";
+import { MAX_AMOUNT } from "../../common/constants/app-constants";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 import { formatCurrency, parseAmountInput } from "../../common/helpers/format";
 import {
   AMOUNT_FIELD,
   sanitizeNumericText,
   sliderField,
+  type NumericFieldPolicy,
 } from "../../common/helpers/numeric-field";
 import { useDraftField } from "../../common/hooks/useDraftField";
 import {
@@ -32,13 +34,14 @@ import {
   SliderTrack,
   SliderRange,
   SliderThumb,
+  focusRing,
 } from "../ui/primitives";
 
 /* ---------------- Styles ---------------- */
 
 const Label = styled("label", {
   fontSize: "0.875rem",
-  color: "$comment",
+  color: "$label",
   fontWeight: 500,
 });
 const InputField = styled("input", {
@@ -86,16 +89,9 @@ export const SliderInputGroup = styled("div", {
 });
 export const SliderInlineLabel = styled("label", {
   fontSize: "0.7rem",
-  color: "$comment",
+  color: "$label",
   fontWeight: 500,
   whiteSpace: "nowrap",
-});
-/** The caption a control or a panel explains itself with */
-export const HelperText = styled("p", {
-  margin: 0,
-  fontSize: "0.7rem",
-  lineHeight: 1.4,
-  color: "$comment",
 });
 export const SliderValueInput = styled("input", {
   ...compactModernInputStyles,
@@ -121,6 +117,7 @@ const SwitchRoot = styled(Switch.Root, {
   position: "relative",
   cursor: "pointer",
   "&[data-state='checked']": { backgroundColor: "$purple" },
+  ...focusRing,
 });
 const SwitchThumb = styled(Switch.Thumb, {
   display: "block",
@@ -148,7 +145,7 @@ const LabelCell = styled("span", {
   minWidth: 0,
   fontSize: "0.8rem",
   fontWeight: 500,
-  color: "$comment",
+  color: "$label",
 });
 
 /**
@@ -169,12 +166,11 @@ const HintTrigger = styled(Popover.Trigger, {
   alignSelf: "center",
   cursor: "pointer",
   borderRadius: "9999px",
-  color: "$comment",
-  opacity: 0.55,
+  color: "$label",
   lineHeight: 0,
-  transition: "opacity 0.15s",
-  "&:hover, &:focus-visible": { opacity: 1, color: "$purple" },
-  "&:focus-visible": { outline: "1px solid $purple", outlineOffset: "1px" },
+  transition: "color 0.15s",
+  "&:hover": { color: "$foreground" },
+  ...focusRing,
 });
 
 /** Deliberately narrow: a hint is a sentence, not a second helper panel */
@@ -193,8 +189,16 @@ const HintContent = styled(Popover.Content, {
 
 /* ---------------- Controls ---------------- */
 
-/** Longest amount the box accepts; 12 digits is a trillion dollars, and a longer one only overflows the model */
-export const AMOUNT_MAX_LENGTH = 12;
+/**
+ * What the two money boxes read. The bound is on the NUMBER, applied once the
+ * text is clean, and never a maxLength on the box: that cuts pasted text
+ * before the commas and letters are out of it, which turned "USD 1,250,000"
+ * into $125,000.
+ */
+export const AMOUNT_BOX = {
+  ...AMOUNT_FIELD,
+  max: MAX_AMOUNT,
+} satisfies NumericFieldPolicy;
 
 export function CurrencyInput({
   value,
@@ -222,7 +226,7 @@ export function CurrencyInput({
     // thousands with a dot, disagreeing with the total underneath it and
     // handing the next keystroke a decimal point to swallow.
     display: Number.isFinite(amount) ? formatCurrency(amount) : "",
-    policy: AMOUNT_FIELD,
+    policy: AMOUNT_BOX,
     // Amounts are held as whole dollars, so cents round rather than shifting
     // the number by a factor of a hundred
     commit: (v) => onChange(String(Math.round(v))),
@@ -239,7 +243,6 @@ export function CurrencyInput({
       type="text"
       inputMode="numeric"
       aria-label={name}
-      maxLength={AMOUNT_MAX_LENGTH}
       placeholder={placeholder}
       {...field}
     />

@@ -38,7 +38,7 @@ import type { PlanInputs } from "../types/types";
 import { guardrailIndex, toMonths } from "./plan-time";
 
 /** Months a conversion waits before it can be drawn */
-export const CONVERSION_WAIT_MONTHS = 60;
+const CONVERSION_WAIT_MONTHS = 60;
 
 /** The parts of a plan the ledger reads */
 export type EarlyAccessPlan = Pick<

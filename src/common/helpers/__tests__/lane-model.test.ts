@@ -328,7 +328,7 @@ describe("buildLane", () => {
     // One simulation, two tracks: the plans are identical and only the
     // figure being read off them differs
     expect(real.plan).toEqual(nominal.plan);
-    expect(nominal.total).toBe(nominal.ending.nominal);
+    expect(nominal.total).toBe(nominal.ending);
     expect(real.total).toBeLessThan(nominal.total);
   });
 
@@ -405,7 +405,7 @@ describe("buildLanes", () => {
     const { A, B, rolloverApplied } = rolling(10, 30);
     expect(rolloverApplied).toBe(true);
     expect(B.plan.rollOver).toBe(true);
-    expect(B.plan.investmentToRoll).toEqual(A.ending);
+    expect(B.plan.investmentToRoll).toBe(A.ending);
     expect(B.plan.yearOfRollover).toBe(10);
   });
 

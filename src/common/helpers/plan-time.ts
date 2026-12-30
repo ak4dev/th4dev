@@ -1,8 +1,9 @@
 /* ==================================================
  * Plan Time
  *
- * The two conversions every engine steps by: years into
- * whole months, and months into what prices have done.
+ * The conversions every engine steps by: years into whole
+ * months, months into what prices have done, and one
+ * month into what a balance left alone does.
  * They sit below the engines so that a rule both engines
  * share (see early-access.ts) can use them without
  * importing either one.
@@ -16,6 +17,19 @@ import {
 /** Converts a (possibly fractional) year offset into whole months, e.g. 10.5 -> 126 */
 export function toMonths(years: number): number {
   return Math.round(years * MONTHS_PER_YEAR);
+}
+
+/**
+ * What one month multiplies a balance by when nothing is paid in or out: the
+ * month's growth, then the month's fee on the result, in the order
+ * InvestmentCalculator charges them.
+ *
+ * @param projectedGain - PlanInputs.projectedGain, as a percentage
+ * @param annualFeePct  - PlanInputs.annualFeePct, as a percentage
+ */
+export function monthlyGrowth(projectedGain: number, annualFeePct = 0): number {
+  const monthly = (pct: number) => pct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
+  return (1 + monthly(projectedGain)) * (1 - monthly(annualFeePct));
 }
 
 /**

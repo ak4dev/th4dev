@@ -2,18 +2,41 @@ import { describe, it, expect } from "vitest";
 import {
   calculateFireNumber,
   realReturn,
-  returnAfterFees,
   yearsToFire,
   coastFireNumber,
   monthlySavingsNeeded,
   calculateFire,
+  type FireAccount,
   type FireInputs,
 } from "../fire-calculator";
 import { InvestmentCalculator } from "../investment-growth-calculator";
 import type { InvestmentCalculatorProps } from "../../types/types";
 
+/** One account that never stops paying in, unless a test says otherwise */
+const account = (
+  initialAmount: number,
+  monthlyContribution: number,
+  projectedGain: number,
+  more: Partial<FireAccount> = {},
+): FireAccount => ({
+  initialAmount,
+  monthlyContribution,
+  projectedGain,
+  yearsOfGrowth: 30,
+  ...more,
+});
+
+/** Years to FIRE of one account, with no inflation unless a test says so */
+const toFire = (
+  initial: number,
+  monthly: number,
+  gain: number,
+  target: number,
+  inflationPct = 0,
+) => yearsToFire([account(initial, monthly, gain)], inflationPct, target);
+
 /**
- * Closed form of the yearsToFire loop. Contributions are credited at the START
+ * Closed form of what yearsToFire steps through. Contributions are credited at the START
  * of the month (annuity-due), so after n months the balance is
  *   PV(1 + r)^n + C(1 + r)((1 + r)^n - 1) / r
  * and the (fractional) month at which it first reaches FV is
@@ -48,10 +71,8 @@ const pmtForTarget = (
 
 describe("calculateFire - a target of zero", () => {
   const inputs = {
-    currentSavings: 250000,
-    monthlySavings: 1000,
-    annualReturn: 7,
-    inflationRate: 2.5,
+    accounts: [account(250000, 1000, 7)],
+    inflationPct: 2.5,
     safeWithdrawalRate: 4,
     currentAge: 30,
     targetRetirementAge: 65,
@@ -136,35 +157,89 @@ describe("realReturn", () => {
 
 describe("yearsToFire", () => {
   it("already at target returns 0", () => {
-    expect(yearsToFire(1000000, 500, 10, 1000000)).toBe(0);
+    expect(toFire(1000000, 500, 10, 1000000)).toBe(0);
   });
 
   it("above target returns 0", () => {
-    expect(yearsToFire(2000000, 0, 10, 1000000)).toBe(0);
+    expect(toFire(2000000, 0, 10, 1000000)).toBe(0);
   });
 
   it("$100k + $2k/mo at 10% to $1M takes exactly 13 years", () => {
     // Annuity-due closed form: 155.404 months -> month 156 -> ceil(156/12) = 13
     expect(monthsToTarget(100000, 2000, 10, 1000000)).toBeCloseTo(155.404, 3);
-    expect(yearsToFire(100000, 2000, 10, 1000000)).toBe(13);
+    expect(toFire(100000, 2000, 10, 1000000)).toBe(13);
   });
 
   it("$0 savings + $500/mo at 10% to $1M takes exactly 29 years", () => {
     // Annuity-due with PV = 0: n = ln(1 + FV*r / (C(1 + r))) / ln(1 + r)
     // = 345.092 months -> month 346 -> ceil(346/12) = 29
     expect(monthsToTarget(0, 500, 10, 1000000)).toBeCloseTo(345.092, 3);
-    expect(yearsToFire(0, 500, 10, 1000000)).toBe(29);
+    expect(toFire(0, 500, 10, 1000000)).toBe(29);
   });
 
   it("credits contributions at the start of the month, not the end", () => {
     // $100/mo at 12% for 12 months: 1280.93 start-of-month (annuity-due) vs
     // 1268.25 end-of-month. A target between the two separates the conventions.
-    expect(yearsToFire(0, 100, 12, 1280)).toBe(1);
-    expect(yearsToFire(0, 100, 12, 1281)).toBe(2);
+    expect(toFire(0, 100, 12, 1280)).toBe(1);
+    expect(toFire(0, 100, 12, 1281)).toBe(2);
   });
 
   it("returns null for unreachable target with no contributions/growth", () => {
-    expect(yearsToFire(100, 0, 0, 1000000)).toBeNull();
+    expect(toFire(100, 0, 0, 1000000)).toBeNull();
+  });
+
+  it("stops paying in when the plan does", () => {
+    // $100,000 and $2,000 a month at 7%, for $1,000,000 of today's money. The
+    // panel used to answer 20 whatever the stop year said.
+    const until = (contributionStopYear?: number) =>
+      yearsToFire(
+        [account(100000, 2000, 7, { contributionStopYear, yearsOfGrowth: 60 })],
+        2.5,
+        1000000,
+      );
+    expect(until()).toBe(23);
+    expect(until(10)).toBe(29);
+    expect(until(5)).toBe(36);
+    expect(until(0)).toBe(52);
+  });
+
+  it("reads a stop year at the end of the plan as no stop at all", () => {
+    // The plan ends there; the saving does not have to
+    const plan = { yearsOfGrowth: 10 };
+    const open = yearsToFire([account(0, 1000, 7, plan)], 0, 1e6);
+    for (const contributionStopYear of [10, 12]) {
+      expect(
+        yearsToFire(
+          [account(0, 1000, 7, { ...plan, contributionStopYear })],
+          0,
+          1e6,
+        ),
+      ).toBe(open);
+    }
+    expect(open).toBeGreaterThan(10);
+  });
+
+  it("grows each account at its own return and fee, then adds them up", () => {
+    const pair = [
+      account(200000, 0, 4),
+      account(200000, 500, 9, { annualFeePct: 1 }),
+    ];
+    const lines = pair.map((a) => {
+      const calc = new InvestmentCalculator({
+        ...a,
+        yearsOfGrowth: 60,
+        monthlyWithdrawal: 0,
+        withdrawalStartYear: 0,
+        inflationPct: 3,
+      });
+      calc.calculateGrowth();
+      return calc.getGrowthMatrix();
+    });
+    const reached = lines[0].findIndex(
+      (entry, i) => entry.real + lines[1][i].real >= 1e6,
+    );
+    expect(reached).toBeGreaterThan(0);
+    expect(yearsToFire(pair, 3, 1e6)).toBe(reached + 1);
   });
 });
 
@@ -210,8 +285,8 @@ describe("monthlySavingsNeeded", () => {
 
   it("is the exact inverse of yearsToFire at the same rate", () => {
     // $662/mo lands inside year 25; one dollar less slips into year 26
-    expect(yearsToFire(50000, 662, 8, 1000000)).toBe(25);
-    expect(yearsToFire(50000, 661, 8, 1000000)).toBe(26);
+    expect(toFire(50000, 662, 8, 1000000)).toBe(25);
+    expect(toFire(50000, 661, 8, 1000000)).toBe(26);
   });
 
   it("needs more than pure saving when the real return is negative", () => {
@@ -239,35 +314,14 @@ describe("monthlySavingsNeeded", () => {
   });
 });
 
-describe("returnAfterFees", () => {
-  it("is the return itself when there is no fee", () => {
-    expect(returnAfterFees(7)).toBe(7);
-    expect(returnAfterFees(7, 0)).toBe(7);
-  });
-
-  it("compounds to exactly what the engine leaves after charging the fee", () => {
-    const calc = new InvestmentCalculator({
-      initialAmount: 1_000_000,
-      projectedGain: 7,
-      yearsOfGrowth: 1,
-      monthlyContribution: 0,
-      monthlyWithdrawal: 0,
-      withdrawalStartYear: 0,
-      inflationPct: 0,
-      annualFeePct: 1,
-    });
-    expect(
-      Math.floor(1_000_000 * Math.pow(1 + returnAfterFees(7, 1) / 1200, 12)),
-    ).toBe(calc.calculateGrowth().nominal);
-  });
-});
-
 describe("calculateFire (combined)", () => {
+  /** $2,000 a month at 8%, from a pot of the size each test gives it */
+  const holding = (initial: number, gain = 8) => ({
+    accounts: [account(initial, 2000, gain)],
+  });
   const baseInputs: FireInputs = {
-    currentSavings: 250000,
-    monthlySavings: 2000,
-    annualReturn: 8,
-    inflationRate: 2.5,
+    ...holding(250000),
+    inflationPct: 2.5,
     annualExpenses: 40000,
     safeWithdrawalRate: 4,
     currentAge: 30,
@@ -287,7 +341,7 @@ describe("calculateFire (combined)", () => {
   it("already at FIRE shows 100% progress and 0 years", () => {
     const result = calculateFire({
       ...baseInputs,
-      currentSavings: 1500000,
+      ...holding(1500000),
     });
     expect(result.progressPct).toBe(100);
     expect(result.yearsToFire).toBe(0);
@@ -296,7 +350,7 @@ describe("calculateFire (combined)", () => {
   });
 
   it("exactly at the FIRE number reports 100%", () => {
-    const result = calculateFire({ ...baseInputs, currentSavings: 1000000 });
+    const result = calculateFire({ ...baseInputs, ...holding(1000000) });
     expect(result.progressPct).toBe(100);
     expect(result.yearsToFire).toBe(0);
   });
@@ -305,7 +359,7 @@ describe("calculateFire (combined)", () => {
     // 99.6% of the target: still one year away, still needs contributions
     const result = calculateFire({
       ...baseInputs,
-      currentSavings: 996000,
+      ...holding(996000),
       currentAge: 55,
       targetRetirementAge: 55,
     });
@@ -315,7 +369,7 @@ describe("calculateFire (combined)", () => {
   });
 
   it("just below the FIRE number keeps monthlySavingsNeeded non-null", () => {
-    const result = calculateFire({ ...baseInputs, currentSavings: 996000 });
+    const result = calculateFire({ ...baseInputs, ...holding(996000) });
     expect(result.progressPct).toBe(99);
     expect(result.monthlySavingsNeeded).not.toBeNull();
   });
@@ -331,7 +385,7 @@ describe("calculateFire (combined)", () => {
   it("isShortfall when retireAge equals currentAge and underfunded", () => {
     const result = calculateFire({
       ...baseInputs,
-      currentSavings: 200000,
+      ...holding(200000),
       currentAge: 55,
       targetRetirementAge: 55,
     });
@@ -342,7 +396,7 @@ describe("calculateFire (combined)", () => {
   it("isShortfall is false when at FIRE even if retiring now", () => {
     const result = calculateFire({
       ...baseInputs,
-      currentSavings: 1500000,
+      ...holding(1500000),
       currentAge: 55,
       targetRetirementAge: 55,
     });
@@ -366,26 +420,26 @@ describe("calculateFire (combined)", () => {
   });
 
   describe("inflation (today's-dollar FIRE number, real-return growth)", () => {
-    const inputs: FireInputs = { ...baseInputs, currentSavings: 100000 };
+    const inputs: FireInputs = { ...baseInputs, ...holding(100000) };
 
     it("with 0% inflation the metrics compound at the nominal return", () => {
-      const result = calculateFire({ ...inputs, inflationRate: 0 });
+      const result = calculateFire({ ...inputs, inflationPct: 0 });
       expect(result.coastFireNumber).toBe(coastFireNumber(1000000, 8, 35));
       expect(result.coastFireNumber).toBe(61378);
       expect(result.isCoastFire).toBe(true);
     });
 
     it("higher inflation raises the coast number and can clear the coast flag", () => {
-      const nominal = calculateFire({ ...inputs, inflationRate: 0 });
-      const real = calculateFire({ ...inputs, inflationRate: 2.5 });
+      const nominal = calculateFire({ ...inputs, inflationPct: 0 });
+      const real = calculateFire({ ...inputs, inflationPct: 2.5 });
       expect(real.coastFireNumber).toBe(145662);
       expect(real.coastFireNumber).toBeGreaterThan(nominal.coastFireNumber);
       expect(real.isCoastFire).toBe(false);
     });
 
     it("higher inflation lengthens years to FIRE and raises monthly savings needed", () => {
-      const nominal = calculateFire({ ...inputs, inflationRate: 0 });
-      const real = calculateFire({ ...inputs, inflationRate: 2.5 });
+      const nominal = calculateFire({ ...inputs, inflationPct: 0 });
+      const real = calculateFire({ ...inputs, inflationPct: 2.5 });
       expect(real.yearsToFire!).toBeGreaterThan(nominal.yearsToFire!);
       expect(real.monthlySavingsNeeded!).toBeGreaterThan(
         nominal.monthlySavingsNeeded!,
@@ -393,8 +447,8 @@ describe("calculateFire (combined)", () => {
     });
 
     it("inflation does not change the FIRE number or progress", () => {
-      const nominal = calculateFire({ ...inputs, inflationRate: 0 });
-      const real = calculateFire({ ...inputs, inflationRate: 2.5 });
+      const nominal = calculateFire({ ...inputs, inflationPct: 0 });
+      const real = calculateFire({ ...inputs, inflationPct: 2.5 });
       expect(real.fireNumber).toBe(nominal.fireNumber);
       expect(real.progressPct).toBe(nominal.progressPct);
     });
@@ -404,8 +458,8 @@ describe("calculateFire (combined)", () => {
       // shrinks the pot and the coast number has to exceed the target
       const result = calculateFire({
         ...inputs,
-        annualReturn: 2,
-        inflationRate: 5,
+        ...holding(100000, 2),
+        inflationPct: 5,
       });
       expect(result.coastFireNumber).toBe(2740769);
       expect(result.coastFireNumber).toBeGreaterThan(result.fireNumber);
@@ -413,26 +467,67 @@ describe("calculateFire (combined)", () => {
     });
 
     it("a negative real return can make FIRE unreachable", () => {
-      // $2k/mo at -2.877% asymptotes near $832k, below the $1M target
+      // A level $2k/mo is worth less every year, and $1M of today's money is
+      // out of its reach
       const result = calculateFire({
         ...inputs,
-        annualReturn: 2,
-        inflationRate: 5,
+        ...holding(100000, 2),
+        inflationPct: 5,
       });
       expect(result.yearsToFire).toBeNull();
       expect(result.fireAge).toBeNull();
-      expect(result.monthlySavingsNeeded).toBe(3647);
+      // Closed form: a level payment for 35 years at 2% that ends on $1M
+      // grown by 5% a year
+      const cost = 1000000 * Math.pow(1.05, 35);
+      expect(result.monthlySavingsNeeded).toBe(
+        Math.ceil(pmtForTarget(100000, 2, cost, 35)),
+      );
     });
+  });
+
+  it("asks for a level contribution, the kind the plan pays", () => {
+    // What it asks for, paid into the plan's own engine until retirement, has
+    // to reach the FIRE Number in today's dollars, and a dollar less must not
+    const inputs = { ...baseInputs, ...holding(50000) };
+    const needed = calculateFire(inputs).monthlySavingsNeeded!;
+    const endsOn = (monthlyContribution: number) =>
+      new InvestmentCalculator({
+        initialAmount: 50000,
+        projectedGain: 8,
+        yearsOfGrowth: 35,
+        monthlyContribution,
+        monthlyWithdrawal: 0,
+        withdrawalStartYear: 0,
+        inflationPct: 2.5,
+      }).calculateGrowth().real;
+    expect(endsOn(needed)).toBeGreaterThanOrEqual(1000000);
+    expect(endsOn(needed - 1)).toBeLessThan(1000000);
+  });
+
+  it("blends the returns of a pot held in two accounts, after fees", () => {
+    const one = calculateFire({
+      ...baseInputs,
+      accounts: [account(300000, 0, 6)],
+    });
+    const two = calculateFire({
+      ...baseInputs,
+      accounts: [account(150000, 0, 4), account(150000, 0, 8)],
+    });
+    expect(two.coastFireNumber).toBe(one.coastFireNumber);
+    const charged = calculateFire({
+      ...baseInputs,
+      accounts: [account(300000, 0, 6, { annualFeePct: 1 })],
+    });
+    expect(charged.coastFireNumber).toBeGreaterThan(one.coastFireNumber);
   });
 });
 
 /* ==================================================
  * Cross-engine parity
  *
- * FIRE and InvestmentCalculator are fed the same contribution slider, so with
- * inflation, fees and withdrawals switched off they must agree month for month
- * (see the timing convention in fire-calculator.ts). This fails loudly if
- * either engine drifts back to crediting contributions at the end of the month.
+ * Years to FIRE is read off InvestmentCalculator, so it has to land on the year
+ * the plan's own line does, whatever the inflation. The two used to be separate
+ * loops, and these cases are what the second one kept getting wrong.
  * ================================================== */
 
 describe("parity with InvestmentCalculator", () => {
@@ -500,15 +595,13 @@ describe("parity with InvestmentCalculator", () => {
       // Targeting the engine's balance at the end of year k must resolve to
       // exactly k years; an off-by-one-month convention shifts every row.
       expect(
-        yearEnds.map((target) => yearsToFire(initial, monthly, gain, target)),
+        yearEnds.map((target) => toFire(initial, monthly, gain, target)),
       ).toEqual(yearEnds.map((_, index) => index + 1));
     });
   });
 
   it("dates a today's-dollars goal in the year the engine reaches it", () => {
-    // The figure under a chart has to agree with the chart. Real return used
-    // to divide two annual rates that do not compound alike, and at 7% and
-    // 2.5% this read 37 years for a goal the plan line crosses in year 36.
+    // The figure under a chart has to agree with the chart
     for (const [gain, inflation] of [
       [7, 2.5],
       [10, 2.5],
@@ -526,7 +619,7 @@ describe("parity with InvestmentCalculator", () => {
       calc.calculateGrowth();
       const reached = calc.getGrowthMatrix().findIndex((e) => e.real >= 1e6);
       expect(
-        yearsToFire(200000, 0, realReturn(gain, inflation), 1e6),
+        toFire(200000, 0, gain, 1e6, inflation),
         `${gain}% against ${inflation}%`,
       ).toBe(reached + 1);
     }

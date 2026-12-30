@@ -5,6 +5,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { styled, themeObjects, type ThemeKey } from "../../stitches.config";
 import * as Icons from "@radix-ui/react-icons";
+import { focusRing } from "./ui/primitives";
 import {
   SCROLLABLE_THEME_ITEMS,
   THEME_ITEM_HEIGHT,
@@ -43,6 +44,7 @@ const TriggerButton = styled(DropdownMenu.Trigger, {
   "&:hover": {
     backgroundColor: "$purple",
   },
+  ...focusRing,
 });
 
 const DropdownContent = styled(DropdownMenu.Content, {
@@ -58,7 +60,7 @@ const DropdownLabel = styled(DropdownMenu.Label, {
   fontSize: "0.7rem",
   letterSpacing: "0.1em",
   textTransform: "uppercase",
-  color: "$comment",
+  color: "$label",
   padding: "4px 12px 8px",
   userSelect: "none",
 });
@@ -94,10 +96,10 @@ const ThemeButton = styled(DropdownMenu.Item, {
     active: {
       true: {
         backgroundColor: "$purple",
-        color: "$background",
+        color: "$onPurple",
         "&:hover": {
           backgroundColor: "$purple",
-          color: "$background",
+          color: "$onPurple",
         },
       },
     },

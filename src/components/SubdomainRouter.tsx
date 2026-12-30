@@ -59,7 +59,7 @@ const CalculatorFallback = styled("div", {
 
 const FallbackMessage = styled("p", {
   margin: 0,
-  color: "$comment",
+  color: "$label",
   fontSize: "0.9rem",
 });
 

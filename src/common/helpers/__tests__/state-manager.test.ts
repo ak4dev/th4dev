@@ -23,6 +23,7 @@ import {
   DEFAULT_WITHDRAWAL_FLOOR,
   DEFAULT_WITHDRAWAL_CEILING,
   MAX_YEARS_OF_GROWTH,
+  MAX_MONTHLY_CONTRIBUTION_LIMIT,
   MAX_WITHDRAWAL_RATE,
   MAX_MONTHLY_WITHDRAWAL,
   MAX_MONTHLY_WITHDRAWAL_LIMIT,
@@ -1068,5 +1069,63 @@ describe("a toggle that names a mode is checked against its own list", () => {
         MAX_WITHDRAWAL_TAX,
       );
     }
+  });
+});
+
+describe("normalizeState - what an import may not carry in", () => {
+  const withStock = (holdings: unknown[]) =>
+    normalizeState({
+      ...DEFAULT_STATE,
+      stock: { holdings },
+    } as unknown as TH4State).stock.holdings.map((h) => h.allocationPct);
+
+  it("holds an allocation to a share of the portfolio", () => {
+    // -50 and 150 used to survive, and to pass the "must equal 100%" check
+    expect(
+      withStock([
+        { symbol: "A", allocationPct: -50 },
+        { symbol: "B", allocationPct: 150 },
+        { symbol: "C", allocationPct: 33.3 },
+      ]),
+    ).toEqual([0, 100, 33.3]);
+  });
+
+  it("keeps a contribution past the end of the slider's usual track", () => {
+    const stored = (monthlyContributionA: number) =>
+      normalizeState({ ...DEFAULT_STATE, sliders: { monthlyContributionA } })
+        .sliders.monthlyContributionA;
+    expect(stored(8000)).toBe(8000);
+    expect(stored(1e9)).toBe(MAX_MONTHLY_CONTRIBUTION_LIMIT);
+  });
+
+  it("drops the API key older builds saved inside every scenario", () => {
+    const apiUrl = "https://example.test/q?s={symbol}&key=SECRET";
+    const { scenarios, stock } = normalizeState({
+      ...DEFAULT_STATE,
+      stock: { apiUrl, holdings: [] },
+      scenarios: [
+        {
+          id: "s",
+          name: "Old",
+          createdAt: "2026-03-01T00:00:00.000Z",
+          state: {
+            ...DEFAULT_STATE,
+            stock: {
+              apiUrl,
+              holdings: [{ symbol: "vti", allocationPct: 100 }],
+            },
+          },
+        },
+      ],
+    });
+    expect(JSON.stringify(scenarios)).not.toContain("SECRET");
+    expect(Object.keys(scenarios[0].state).sort()).toEqual(
+      ["budgetItems", "inputs", "sliders", "stock", "theme", "toggles"].sort(),
+    );
+    // The plan inside is still whole, and the session keeps its own endpoint
+    expect(scenarios[0].state.stock?.holdings).toEqual([
+      expect.objectContaining({ symbol: "VTI", allocationPct: 100 }),
+    ]);
+    expect(stock.apiUrl).toBe(apiUrl);
   });
 });

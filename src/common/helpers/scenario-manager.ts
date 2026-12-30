@@ -53,6 +53,16 @@ export function deleteScenario(
   return existing.filter((s) => s.id !== id);
 }
 
+/** Puts a deleted snapshot back where it was, whatever else has changed since */
+export function restoreScenario(
+  snapshot: ScenarioSnapshot,
+  index: number,
+  existing: ScenarioSnapshot[],
+): ScenarioSnapshot[] {
+  if (existing.some((s) => s.id === snapshot.id)) return existing;
+  return [...existing.slice(0, index), snapshot, ...existing.slice(index)];
+}
+
 export function renameScenario(
   id: string,
   newName: string,
@@ -62,8 +72,8 @@ export function renameScenario(
 }
 
 /**
- * Computes the final Investment A value for a snapshot so it can
- * be previewed in the scenario list without loading the full state.
+ * The three figures of Investment A that tell one saved plan from another in
+ * the list: what it starts with, its return and its length.
  *
  * A snapshot is boundary data — it may predate a slider, or have been
  * hand-edited — so each field still has a fallback, but the fallbacks are the

@@ -90,15 +90,6 @@ export interface EarlyAccess {
 }
 
 /**
- * Both tracks of a rolled-over balance, so the inflation-adjusted figure is
- * not deflated a second time inside the receiving investment.
- */
-export interface RolloverAmounts {
-  nominal: number;
-  inflationAdjusted: number;
-}
-
-/**
  * ONE plan, in ONE vocabulary.
  *
  * Every engine in the app simulates these same quantities - the deterministic
@@ -215,8 +206,12 @@ export interface PlanInputs {
   earlyAccess?: EarlyAccess;
   /** Whether a rollover from the other lane lands in this plan */
   rollOver?: boolean;
-  /** Amount rolled in from another investment; a bare number is added to both tracks */
-  investmentToRoll?: number | RolloverAmounts;
+  /**
+   * Amount rolled in from another investment, NOMINAL like the balance it
+   * joins: the receiving plan deflates its own checkpoints, so the money is
+   * charged inflation once, for its own elapsed time.
+   */
+  investmentToRoll?: number;
   /** Years from today at which the rollover lands */
   yearOfRollover?: number;
 }

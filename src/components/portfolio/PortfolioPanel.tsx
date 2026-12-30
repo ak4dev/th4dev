@@ -14,9 +14,12 @@ import {
 import { formatCurrency } from "../../common/helpers/format";
 import {
   computePortfolioProjection,
-  drawnEarly,
+  targetPriceNow,
 } from "../../common/helpers/portfolio-projection";
-import { validateStockUrlTemplate } from "../../common/helpers/stock-client";
+import {
+  stockHost,
+  validateStockUrlTemplate,
+} from "../../common/helpers/stock-client";
 import type { PortfolioHolding } from "../../common/types/portfolio-types";
 import type { PortfolioLane } from "./portfolio-lane";
 import PortfolioProjectionChart from "./PortfolioProjectionChart";
@@ -27,6 +30,7 @@ import {
   ErrorText,
   IconButton,
   PanelContainer,
+  focusRing,
 } from "../ui/primitives";
 
 /* ==================================================
@@ -46,6 +50,12 @@ const HoldingsTable = styled("div", {
   gap: "8px",
 });
 
+/**
+ * Below this the six columns no longer fit, and each holding becomes a card:
+ * its symbol and remove button on top, then one labelled line per figure.
+ */
+const CARDS = "@media(max-width:760px)";
+
 const GRID = {
   display: "grid",
   gridTemplateColumns: "6rem 7.25rem 6rem 6rem minmax(6rem, 1fr) auto",
@@ -55,17 +65,24 @@ const GRID = {
 const HoldingRow = styled("div", {
   ...GRID,
   alignItems: "center",
+  [CARDS]: {
+    gridTemplateColumns: "1fr auto",
+    gap: "4px 8px",
+    paddingBottom: "8px",
+    borderBottom: "1px solid $comment",
+  },
 });
 
 const HeaderRow = styled("div", {
   ...GRID,
   paddingBottom: "4px",
   borderBottom: "1px solid $comment",
+  [CARDS]: { display: "none" },
 });
 
 const ColLabel = styled("span", {
   fontSize: "0.7rem",
-  color: "$comment",
+  color: "$label",
   fontWeight: 500,
   variants: {
     align: {
@@ -88,29 +105,31 @@ const NumberInput = styled("input", {
   textAlign: "right",
 });
 
-const PriceDisplay = styled("span", {
-  fontSize: "0.8rem",
-  color: "$green",
-  textAlign: "right",
-});
-
-const TargetPriceCell = styled("span", {
+/** One figure of a holding; on a card it brings its column's name with it */
+const Cell = styled("span", {
   fontSize: "0.8rem",
   textAlign: "right",
+  color: "$label",
   variants: {
-    status: {
+    tone: {
+      input: { textAlign: "left" },
+      price: { color: "$green" },
       met: { color: "$green" },
       unmet: { color: "$red" },
-      unknown: { color: "$comment" },
     },
   },
-  defaultVariants: { status: "unknown" },
+  [CARDS]: {
+    gridColumn: "1 / -1",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    "&::before": { content: "attr(data-label)", color: "$label" },
+  },
 });
 
-const RefPriceCell = styled("span", {
-  fontSize: "0.8rem",
-  color: "$comment",
-  textAlign: "right",
+const RemoveButton = styled(IconButton, {
+  padding: "2px",
+  [CARDS]: { gridRow: 1, gridColumn: 2 },
 });
 
 const Row = styled("div", {
@@ -131,20 +150,21 @@ const AllocationSum = styled("span", {
 });
 
 const InfoText = styled("p", {
-  color: "$comment",
+  color: "$label",
   fontSize: "0.75rem",
   margin: 0,
 });
 
 const PortfolioValueRow = styled("div", {
   display: "flex",
-  gap: "8px",
+  flexWrap: "wrap",
+  gap: "4px 8px",
   alignItems: "center",
 });
 
 const PortfolioLabel = styled("span", {
   fontSize: "0.75rem",
-  color: "$comment",
+  color: "$label",
   whiteSpace: "nowrap",
 });
 
@@ -158,8 +178,7 @@ const PortfolioValueValue = styled("span", {
 });
 
 const PortfolioMeta = styled("span", {
-  marginLeft: "8px",
-  color: "$comment",
+  color: "$label",
   fontSize: "0.75rem",
 });
 
@@ -175,13 +194,14 @@ const InvestmentToggleButton = styled("button", {
   padding: "3px 10px",
   borderRadius: 4,
   border: "1px solid $comment",
-  color: "$comment",
+  color: "$label",
+  ...focusRing,
   variants: {
     active: {
       true: {
         backgroundColor: "$purple",
         borderColor: "$purple",
-        color: "$background",
+        color: "$onPurple",
         fontWeight: 600,
       },
     },
@@ -190,6 +210,8 @@ const InvestmentToggleButton = styled("button", {
 
 const SectionTitleRow = styled("div", {
   display: "flex",
+  flexWrap: "wrap",
+  gap: "8px",
   justifyContent: "space-between",
   alignItems: "center",
 });
@@ -209,46 +231,9 @@ const ALLOCATION_FIELD = {
   fallback: 0,
 } satisfies NumericFieldPolicy;
 
-/**
- * Computes the minimum required price for a holding at today's date,
- * based on the start price and time elapsed since the projection was initialised.
- *
- * Formula (same as computePortfolioProjection, solved for elapsed fractional years):
- *   drawn  = max(0, elapsedYears - withdrawalStartYear)
- *   target = startPrice × (1 + (early + drawn × 12 × monthlyWithdrawal) / totalPortfolioValue)
- * where `early` is what early access has taken out over the same time.
- *
- * The two clocks are different and the subtraction is what reconciles them:
- * `elapsedYears` counts forward from the day the projection was pinned, while
- * `withdrawalStartYear` counts forward from today. So a plan whose spending
- * has not begun has drawn nothing, and its target price is simply the price it
- * started at - not the ever-rising figure that used to paint a perfectly
- * healthy holding red.
- */
-function computeTargetPriceToday(
-  h: {
-    startPrice?: number;
-    projectionStartDate?: string;
-    currentPrice?: number;
-  },
-  totalPortfolioValue: number,
-  monthlyWithdrawal: number,
-  withdrawalStartYear: number,
-  earlyOutflow: readonly number[],
-): number | undefined {
-  if (h.startPrice == null) return h.currentPrice;
-  if (!h.projectionStartDate || totalPortfolioValue <= 0) return h.startPrice;
-  const elapsedYears = Math.max(
-    0,
-    (Date.now() - new Date(h.projectionStartDate).getTime()) /
-      (365.25 * 24 * 60 * 60 * 1000),
-  );
-  const yearsDrawing = Math.max(0, elapsedYears - withdrawalStartYear);
-  const drawn =
-    drawnEarly(earlyOutflow, elapsedYears) +
-    yearsDrawing * 12 * monthlyWithdrawal;
-  return Math.max(0, h.startPrice * (1 + drawn / totalPortfolioValue));
-}
+/** A share price, or a dash for one nobody has fetched */
+const price = (n: number | undefined): string =>
+  n === undefined ? "—" : `$${n.toFixed(2)}`;
 
 /* ==================================================
  * Props
@@ -298,6 +283,8 @@ export default function PortfolioPanel({
     () => validateStockUrlTemplate(stockApiUrl),
     [stockApiUrl],
   );
+
+  const host = stockHost(stockApiUrl);
 
   const updateAllocation = (symbol: string, pct: number) =>
     setHoldings((prev) =>
@@ -350,9 +337,7 @@ export default function PortfolioPanel({
       ? computePortfolioProjection({
           holdings: holdingsWithPrice,
           totalPortfolioValue: active.portfolioValue,
-          monthlyWithdrawal: active.monthlyWithdrawal,
-          withdrawalStartYear: active.withdrawalStartYear,
-          earlyOutflow: active.earlyOutflow,
+          outflow: active.outflow,
           yearsForward: active.years,
         })
       : {};
@@ -374,6 +359,7 @@ export default function PortfolioPanel({
               <InvestmentToggleButton
                 key={key}
                 active={activeKey === key}
+                aria-pressed={activeKey === key}
                 onClick={() => setSelectedLane(key)}
               >
                 Investment {key}
@@ -408,54 +394,47 @@ export default function PortfolioPanel({
             <ColLabel />
           </HeaderRow>
           {holdings.map((h) => {
-            const targetPrice = computeTargetPriceToday(
+            const targetPrice = targetPriceNow(
               h,
               active.portfolioValue,
-              active.monthlyWithdrawal,
-              active.withdrawalStartYear,
-              active.earlyOutflow,
+              active.outflow,
             );
-            const targetMet =
-              targetPrice != null && h.currentPrice != null
-                ? h.currentPrice >= targetPrice
-                : undefined;
+            const target =
+              targetPrice === undefined || h.currentPrice === undefined
+                ? undefined
+                : h.currentPrice >= targetPrice
+                  ? "met"
+                  : "unmet";
             return (
               <HoldingRow key={h.symbol}>
                 <SymbolTag>{h.symbol}</SymbolTag>
-                <NumberInput
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`${h.symbol} allocation percent`}
-                  value={allocDrafts[h.symbol] ?? (h.allocationPct || "")}
-                  onChange={(e) => editAllocation(h.symbol, e.target.value)}
-                  onBlur={() => commitAllocation(h.symbol)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  placeholder="0"
-                />
-                <TargetPriceCell
-                  status={
-                    targetMet == null ? "unknown" : targetMet ? "met" : "unmet"
-                  }
-                >
-                  {targetPrice != null ? `$${targetPrice.toFixed(2)}` : "—"}
-                </TargetPriceCell>
-                <RefPriceCell>
-                  {h.startPrice != null ? `$${h.startPrice.toFixed(2)}` : "—"}
-                </RefPriceCell>
-                <PriceDisplay>
-                  {h.currentPrice != null
-                    ? `$${h.currentPrice.toFixed(2)}`
-                    : "—"}
-                </PriceDisplay>
-                <IconButton
-                  css={{ padding: "2px" }}
+                <Cell tone="input" data-label="Allocation %">
+                  <NumberInput
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={`${h.symbol} allocation percent`}
+                    value={allocDrafts[h.symbol] ?? (h.allocationPct || "")}
+                    onChange={(e) => editAllocation(h.symbol, e.target.value)}
+                    onBlur={() => commitAllocation(h.symbol)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    placeholder="0"
+                  />
+                </Cell>
+                <Cell tone={target} data-label="Target price">
+                  {price(targetPrice)}
+                </Cell>
+                <Cell data-label="Proj. start">{price(h.startPrice)}</Cell>
+                <Cell tone="price" data-label="Current Price">
+                  {price(h.currentPrice)}
+                </Cell>
+                <RemoveButton
                   onClick={() => removeHolding(h.symbol)}
                   aria-label={`Remove ${h.symbol}`}
                 >
                   <Icons.Cross2Icon width={12} height={12} />
-                </IconButton>
+                </RemoveButton>
               </HoldingRow>
             );
           })}
@@ -484,6 +463,11 @@ export default function PortfolioPanel({
         )}
       </Row>
 
+      {/* Named before it is contacted: an imported plan brings its own server */}
+      {holdings.length > 0 && urlError === null && (
+        <InfoText>Fetching sends these ticker symbols to {host}.</InfoText>
+      )}
+
       {urlError ? (
         <ErrorText>
           Stock API URL: {urlError} Edit it in the Stock Fetcher (Ctrl+Shift+S).
@@ -504,12 +488,10 @@ export default function PortfolioPanel({
       <CapitalPreservationSchedule
         growthMatrix={active.growthMatrix}
         monthlyMatrix={active.monthlyMatrix}
-        track={active.track}
+        monthlyGrowth={active.monthlyGrowth}
         initialValue={active.portfolioValue}
         holdings={holdings}
         withdrawalStartYear={active.withdrawalStartYear}
-        monthlyWithdrawal={active.monthlyWithdrawal}
-        projectedGain={active.projectedGain}
         withdrawalStartYearB={other?.withdrawalStartYear}
         primaryWithdrawalLabel={activeKey}
         secondaryWithdrawalLabel={otherKey}

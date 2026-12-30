@@ -125,7 +125,7 @@ export class InvestmentCalculator {
   private readonly monthlyMatrix: LineGraphEntry[] = [];
   private readonly withdrawalSchedule: number[] = [];
   private readonly earlyDrawSchedule: number[] = [];
-  private readonly earlyOutflowSchedule: number[] = [];
+  private readonly outflowSchedule: number[] = [];
   private earlyAccess: EarlyAccessLedger | undefined;
   private earlyShortAtMonth: number | undefined;
   private conversionTax = 0;
@@ -181,7 +181,7 @@ export class InvestmentCalculator {
     this.monthlyMatrix.length = 0;
     this.withdrawalSchedule.length = 0;
     this.earlyDrawSchedule.length = 0;
-    this.earlyOutflowSchedule.length = 0;
+    this.outflowSchedule.length = 0;
     this.earlyAccess = this.props.earlyAccess
       ? new EarlyAccessLedger(this.props)
       : undefined;
@@ -261,11 +261,17 @@ export class InvestmentCalculator {
   }
 
   /**
-   * Everything early access took out of the account in each simulated month:
-   * the draw, and the tax on that month's conversion.
+   * What the plan needs this account to pay out in each simulated month: the
+   * ordinary withdrawal as ASKED FOR, and whatever early access took, tax on
+   * its conversions included.
+   *
+   * Asked for, not paid: an account that has run dry pays nothing, but the
+   * plan still needs the money, and a price that has to fund the plan cannot
+   * be read off the months it failed. An early draw is the exception, because
+   * one that is out of reach leaves nothing to sell.
    */
-  public getEarlyOutflowSchedule(): number[] {
-    return this.earlyOutflowSchedule;
+  public getOutflowSchedule(): number[] {
+    return this.outflowSchedule;
   }
 
   /**
@@ -367,6 +373,7 @@ export class InvestmentCalculator {
       if (this.nominal > 0) this.hasHeldBalance = true;
       const early = this.takeEarlyDraw();
       const requested = this.currentWithdrawal();
+      this.outflowSchedule.push(requested + early.taken);
       const withdrawal = Math.min(requested, Math.max(0, this.nominal));
       this.withdrawalSchedule.push(withdrawal);
       this.nominal -= withdrawal;
@@ -375,7 +382,7 @@ export class InvestmentCalculator {
         // Only a plan that asked for money it did not have has run dry; one
         // that merely starts empty and is being funded has not - so it must
         // also have held something to lose
-        if (requested + early > 0 && this.hasHeldBalance) {
+        if (requested + early.requested > 0 && this.hasHeldBalance) {
           this.depletedAtMonth ??= this.monthsElapsed;
         }
       }
@@ -460,11 +467,11 @@ export class InvestmentCalculator {
 
   /**
    * Takes this month's early draw and any conversion tax out of the balance,
-   * and returns the draw that was asked for. It ends the month ordinary
+   * and says what was asked for and what went. It ends the month ordinary
    * withdrawals begin, so the two are never both taken.
    */
-  private takeEarlyDraw(): number {
-    if (!this.earlyAccess) return 0;
+  private takeEarlyDraw(): { requested: number; taken: number } {
+    if (!this.earlyAccess) return { requested: 0, taken: 0 };
     const { requested, paid, tax } = this.earlyAccess.step(
       this.monthsElapsed,
       this.nominal,
@@ -472,10 +479,9 @@ export class InvestmentCalculator {
     this.nominal -= paid + tax;
     this.conversionTax += tax;
     this.earlyDrawSchedule.push(paid);
-    this.earlyOutflowSchedule.push(paid + tax);
     // Under a cent is arithmetic, not a shortfall
     if (requested - paid > 0.005) this.earlyShortAtMonth ??= this.monthsElapsed;
-    return requested;
+    return { requested, taken: paid + tax };
   }
 
   /**
@@ -493,9 +499,9 @@ export class InvestmentCalculator {
 
   /**
    * Adds the rolled-over balance once exactly yearOfRollover years from today
-   * have been simulated. Only the nominal figure is added: because
-   * monthsElapsed is absolute from today, deflating the balance at a later
-   * checkpoint charges the rollover exactly its own elapsed time.
+   * have been simulated. Because monthsElapsed is absolute from today,
+   * deflating the balance at a later checkpoint charges the rollover exactly
+   * its own elapsed time.
    */
   private applyRolloverIfDue(): void {
     const { rollOver, investmentToRoll, yearOfRollover } = this.props;
@@ -507,9 +513,6 @@ export class InvestmentCalculator {
     ) {
       return;
     }
-    this.nominal +=
-      typeof investmentToRoll === "number"
-        ? investmentToRoll
-        : investmentToRoll.nominal;
+    this.nominal += investmentToRoll;
   }
 }

@@ -2,11 +2,10 @@
  * Target Value Control
  * ================================================== */
 
-import { AMOUNT_FIELD } from "../../common/helpers/numeric-field";
 import { useDraftField } from "../../common/hooks/useDraftField";
 import type { Lane } from "../../common/helpers/lane-model";
 import {
-  AMOUNT_MAX_LENGTH,
+  AMOUNT_BOX,
   SliderControlRow,
   SliderInlineLabel,
   SliderInputGroup,
@@ -45,7 +44,7 @@ export default function TargetControl({
     // The same policy the Current Amount box reads: whole dollars, and a
     // pasted "$250,000.00" is a quarter of a million, not twenty-five
     // million. A cleared box is a cleared goal, which solveTarget reads as 0.
-    policy: AMOUNT_FIELD,
+    policy: AMOUNT_BOX,
     commit: (v) => onTarget(Math.round(v)),
   });
 
@@ -57,7 +56,6 @@ export default function TargetControl({
           type="text"
           inputMode="numeric"
           aria-label={name}
-          maxLength={AMOUNT_MAX_LENGTH}
           {...field}
         />
       </SliderInputGroup>

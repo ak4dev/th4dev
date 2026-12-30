@@ -45,7 +45,7 @@ const ChartContainer = styled("div", {
   transition: "background-color 0.25s ease",
 });
 
-const ChartTitle = styled("h4", {
+const ChartTitle = styled("h3", {
   margin: 0,
   marginBottom: "10px",
   fontSize: "0.875rem",

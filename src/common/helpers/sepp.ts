@@ -23,7 +23,7 @@ import {
 } from "../constants/sepp-tables";
 
 /** The age at which withdrawals stop needing an exception at all */
-export const PENALTY_FREE_AGE = 59.5;
+const PENALTY_FREE_AGE = 59.5;
 
 /** A series runs for at least this long, however close to 59 1/2 it starts */
 export const MIN_SERIES_YEARS = 5;

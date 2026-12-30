@@ -2,7 +2,7 @@
  * Main Application Component
  * ================================================== */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { styled, themeClasses } from "../stitches.config";
 import { ThemeSelector } from "./components/ThemeSwitcher";
@@ -11,18 +11,21 @@ import SubdomainRouter from "./components/SubdomainRouter";
 import StockModal from "./components/StockModal";
 import LandingReadme from "./components/LandingReadme";
 import { DialogContent, DialogOverlay } from "./components/ui/primitives";
-import { DEFAULT_STATE, normalizeState } from "./common/helpers/state-manager";
+import { DEFAULT_STATE } from "./common/helpers/state-manager";
 import { scenarioLoadedState } from "./common/helpers/state-load";
 import {
   STORAGE_CONSENT_KEY,
+  STORAGE_KEY,
   createPersistScheduler,
+  createStateLink,
   loadConsent,
   loadPersistedState,
   saveConsent,
-  savePersistedState,
 } from "./common/helpers/persistence";
-import type { NormalizedState } from "./common/helpers/state-manager";
-import type { PortfolioHolding } from "./common/types/portfolio-types";
+import type {
+  NormalizedState,
+  PlanSnapshot,
+} from "./common/helpers/state-manager";
 import type { TH4State } from "./common/types/types";
 
 /* ==================================================
@@ -70,16 +73,6 @@ const HelpContent = styled(DialogContent, { zIndex: 201 });
  */
 type Overlay = "none" | "stock" | "help";
 
-/**
- * The state a scenario snapshot carries: the running state minus the
- * configuration around it.  Written as a subset of NormalizedState so the
- * session state below can be spread out of it rather than listed twice.
- */
-type PlanSnapshot = Pick<
-  NormalizedState,
-  "theme" | "sliders" | "inputs" | "toggles" | "budgetItems"
-> & { stock: { holdings: PortfolioHolding[] } };
-
 interface AppProps {
   /**
    * A page the URL asked for (?p= or a page subdomain).  It wins over the
@@ -126,15 +119,18 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
   );
   const [overlay, setOverlay] = useState<Overlay>("none");
 
+  /** This tab's line to the stored record, which other tabs write to as well */
+  const [link] = useState(() => createStateLink());
+
   /**
    * Coalesces a burst of state changes into one write.  Created through a
    * lazy useState initialiser so it survives every re-render with its queue
    * intact; consent is re-read at write time, in case another tab revoked it.
    */
   const [persist] = useState(() =>
-    createPersistScheduler<TH4State>({
+    createPersistScheduler<NormalizedState>({
       write: (state) => {
-        savePersistedState(state);
+        link.save(state);
       },
       isAllowed: loadConsent,
     }),
@@ -188,6 +184,25 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
     [planState, stockApiUrl, stockHoldings, scenarios, activePage],
   );
 
+  /**
+   * THE replace path: every state slice takes its value from `state`, so a
+   * load can neither miss a slice nor invent one.  What each load MEANS is
+   * decided before it gets here (see state-load.ts), which is what keeps the
+   * loads below from drifting apart the way App's copy and the calculator's
+   * own copy of this path did.
+   */
+  const applyState = useCallback((state: NormalizedState): void => {
+    setTheme(state.theme);
+    setSliders(state.sliders);
+    setInputs(state.inputs);
+    setToggles(state.toggles);
+    setStockApiUrl(state.stock.apiUrl);
+    setStockHoldings(state.stock.holdings);
+    setBudgetItems(state.budgetItems);
+    setScenarios(state.scenarios);
+    setActivePage(state.activePage);
+  }, []);
+
   /** Apply theme class to document body */
   useEffect(() => {
     Object.values(themeClasses).forEach((cls) =>
@@ -206,6 +221,34 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
     if (!localStorageEnabled) return;
     persist.schedule(appState);
   }, [persist, localStorageEnabled, appState]);
+
+  /**
+   * Take in what another tab has saved. Every save writes the whole state, so
+   * a tab that went on from its own old copy would erase the others' work with
+   * its next change. The event reaches a tab in the background too; looking
+   * again when this one comes back covers a browser that had put it to sleep.
+   */
+  useEffect(() => {
+    if (!localStorageEnabled) return;
+    const sync = () => {
+      const theirs = link.pull(activePage);
+      if (theirs) applyState(theirs);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) sync();
+    };
+    const onShow = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [link, localStorageEnabled, activePage, applyState]);
 
   /** Never lose the queued write to a tab switch, a bfcache hide or a close */
   useEffect(() => {
@@ -260,30 +303,6 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
   }, []);
 
   /**
-   * THE replace path: every state slice takes its value from `state`, so a
-   * load can neither miss a slice nor invent one.  What each load MEANS is
-   * decided before it gets here (see state-load.ts), which is what keeps the
-   * two loads below from drifting apart the way App's copy and the
-   * calculator's own copy of this path did.
-   */
-  const applyState = (state: NormalizedState): void => {
-    setTheme(state.theme);
-    setSliders(state.sliders);
-    setInputs(state.inputs);
-    setToggles(state.toggles);
-    setStockApiUrl(state.stock.apiUrl);
-    setStockHoldings(state.stock.holdings);
-    setBudgetItems(state.budgetItems);
-    setScenarios(state.scenarios);
-    setActivePage(state.activePage);
-  };
-
-  /** An imported file replaces the whole session, saved scenarios included */
-  const importState = (raw: TH4State): void => {
-    applyState(normalizeState(raw));
-  };
-
-  /**
    * A saved scenario replaces the plan alone: the scenario list it was opened
    * from, the current page and the stock endpoint survive it.
    */
@@ -319,7 +338,8 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
 
       <Sidebar>
         <ThemeSelector activeTheme={theme} onThemeChange={setTheme} />
-        <StateIOPopover getState={() => appState} setState={importState} />
+        {/* An imported file replaces the whole session, saved scenarios included */}
+        <StateIOPopover getState={() => appState} setState={applyState} />
       </Sidebar>
 
       <StockModal

@@ -55,7 +55,7 @@ export interface McBands {
  *
  * Gated on the tool predicate, not the bare toggle: in basic mode the Monte
  * Carlo switch is off screen, so a plan left with it on would keep paying for
- * five hundred simulations the user cannot turn off. A rollover outranks the
+ * thousands of simulations the user cannot turn off. A rollover outranks the
  * mode switch, because a portfolio that rolls A into B is one portfolio.
  */
 export const resolveMcMode = (toggles: TogglesState): McMode =>

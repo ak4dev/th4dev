@@ -11,7 +11,12 @@ import {
   FILE_EXPORT_PREFIX,
   FILE_EXPORT_EXTENSION,
 } from "../../common/constants/app-constants";
-import { isValidTH4State } from "../../common/helpers/state-manager";
+import {
+  isValidTH4State,
+  normalizeState,
+  type NormalizedState,
+} from "../../common/helpers/state-manager";
+import { stockHost } from "../../common/helpers/stock-client";
 import {
   encryptToEnvelope,
   decryptFromEnvelope,
@@ -30,7 +35,9 @@ import {
   DialogCloseButton,
   ActionButton,
   SecondaryButton,
+  CautionNote,
   ErrorText,
+  focusRing,
 } from "../ui/primitives";
 
 /* ==================================================
@@ -51,10 +58,11 @@ const SidebarButton = styled("button", {
   "&:hover": {
     backgroundColor: "$purple",
   },
+  ...focusRing,
 });
 
 const EncryptToggleButton = styled(SidebarButton, {
-  color: "$comment",
+  color: "$label",
   transition: "background-color 0.2s ease, color 0.2s ease",
   "&:hover": { color: "$foreground" },
   variants: {
@@ -73,7 +81,7 @@ const Title = styled(DialogTitle, { marginBottom: "0.5rem" });
 const Description = styled(Dialog.Description, {
   margin: "0 0 1rem",
   fontSize: "0.8rem",
-  color: "$comment",
+  color: "$label",
 });
 
 const Input = styled(DialogInput, { marginBottom: "0.85rem" });
@@ -127,16 +135,41 @@ const PLAIN_EXPORT_NOTE = "Plain export includes your API key";
  */
 interface Props {
   /** Function to get current application state */
-  getState: () => TH4State;
+  getState: () => NormalizedState;
   /** Function to set application state from imported data */
-  setState: (state: TH4State) => void;
+  setState: (state: NormalizedState) => void;
 }
 
 type PendingAction =
-  | { kind: "encrypt-export"; data: TH4State }
+  | { kind: "encrypt-export"; data: NormalizedState }
   | { kind: "decrypt-import"; envelope: EncryptedEnvelope }
+  /** A readable file, waiting for a yes: it replaces everything on screen */
+  | { kind: "confirm-import"; state: NormalizedState }
   /** A read-only message in the same dialog — the sidebar rail is too narrow to hold one */
   | { kind: "notice"; message: string };
+
+/* ==================================================
+ * Helpers
+ * ================================================== */
+
+const scenarioCount = (n: number): string =>
+  `${n} saved ${n === 1 ? "scenario" : "scenarios"}`;
+
+/** What saying yes to an import costs, and what it brings */
+const replacing = (mine: number, theirs: number): string =>
+  [
+    `This file replaces everything you have entered${mine > 0 ? `, and your ${scenarioCount(mine)}` : ""}.`,
+    theirs > 0 ? `It brings ${scenarioCount(theirs)} of its own.` : "",
+    "There is no undo.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** Nothing is applied yet: the next dialog says what the file would replace */
+const confirmImport = (file: TH4State): PendingAction => ({
+  kind: "confirm-import",
+  state: normalizeState(file),
+});
 
 /* ==================================================
  * Component
@@ -219,7 +252,8 @@ export default function StateIOButtons({ getState, setState }: Props) {
   /**
    * Imports application state from a JSON file. Detects an encrypted
    * envelope and prompts for a password before decrypting; otherwise
-   * validates the plain state shape directly, as before.
+   * validates the plain state shape directly. Either way the file is only
+   * applied once the user has seen what it replaces.
    * @param e - File input change event
    */
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -255,7 +289,7 @@ export default function StateIOButtons({ getState, setState }: Props) {
           );
           return;
         }
-        setState(parsed);
+        setPending(confirmImport(parsed));
       } catch {
         showNotice("Invalid JSON file: the file could not be parsed.");
       }
@@ -266,13 +300,11 @@ export default function StateIOButtons({ getState, setState }: Props) {
 
   /** Encrypts the state; resolves to the download step */
   const encryptExport = async (data: TH4State) => {
-    let envelope: EncryptedEnvelope;
-    try {
-      envelope = await encryptToEnvelope(JSON.stringify(data), password);
-    } catch {
-      throw new Error("Encryption failed. Please try again.");
-    }
-    return () => downloadJson(envelope);
+    const envelope = await encryptToEnvelope(JSON.stringify(data), password);
+    return () => {
+      downloadJson(envelope);
+      return null;
+    };
   };
 
   /** Decrypts and validates the envelope; resolves to the import step */
@@ -288,33 +320,46 @@ export default function StateIOButtons({ getState, setState }: Props) {
     if (!isValidTH4State(parsed)) {
       throw new Error("Decrypted file does not match the expected format.");
     }
-    return () => setState(parsed);
+    return () => confirmImport(parsed);
   };
 
   /**
-   * Runs `work` for `req` with the busy flag set. The resulting apply step
-   * (download / import) only runs if the dialog was not cancelled meanwhile.
+   * Runs `work` for `req` with the busy flag set. The resulting apply step only
+   * runs if the dialog was not cancelled meanwhile, and answers with the dialog
+   * that follows it, or null when there is none.
    */
   const runBusy = async (
     req: PendingAction,
-    work: () => Promise<() => void>,
+    work: () => Promise<() => PendingAction | null>,
   ) => {
     activeRef.current = req;
     setBusy(true);
     try {
       const apply = await work();
       if (activeRef.current !== req) return;
-      apply();
-      closeDialog();
+      const next = apply();
+      resetDialogState();
+      setPending(next);
     } catch (err) {
       if (activeRef.current !== req) return;
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      // The module's own messages say what to do about it - open the page over
+      // https, check the password - so they are shown as they are. A browser's
+      // own encryption errors can arrive with no text at all.
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Something went wrong. Please try again.",
+      );
       setBusy(false);
     }
   };
 
   const handleSubmit = () => {
-    if (!pending || busy || pending.kind === "notice") return;
+    if (
+      busy ||
+      (pending?.kind !== "encrypt-export" && pending?.kind !== "decrypt-import")
+    )
+      return;
     if (password.length === 0) {
       setError(isExport ? "Enter a password." : "Enter the password.");
       return;
@@ -330,6 +375,12 @@ export default function StateIOButtons({ getState, setState }: Props) {
         ? () => encryptExport(pending.data)
         : () => decryptImport(pending.envelope),
     );
+  };
+
+  /** The file's price server, where importing it would change which one is used */
+  const newHost = (state: NormalizedState): string | null => {
+    const host = stockHost(state.stock.apiUrl);
+    return host === stockHost(getState().stock.apiUrl) ? null : host;
   };
 
   return (
@@ -413,6 +464,38 @@ export default function StateIOButtons({ getState, setState }: Props) {
                 <ButtonRow>
                   <ActionButton type="button" autoFocus onClick={closeDialog}>
                     Close
+                  </ActionButton>
+                </ButtonRow>
+              </>
+            ) : pending?.kind === "confirm-import" ? (
+              <>
+                <Title>Replace your plan?</Title>
+                <Description>
+                  {replacing(
+                    getState().scenarios.length,
+                    pending.state.scenarios.length,
+                  )}
+                </Description>
+                {newHost(pending.state) !== null && (
+                  <CautionNote css={{ marginBottom: "1rem" }}>
+                    It also changes where share prices come from, to{" "}
+                    {newHost(pending.state)}. That server sees every ticker
+                    symbol you look up.
+                  </CautionNote>
+                )}
+                <ButtonRow>
+                  <SecondaryButton type="button" onClick={closeDialog}>
+                    Cancel
+                  </SecondaryButton>
+                  <ActionButton
+                    type="button"
+                    autoFocus
+                    onClick={() => {
+                      setState(pending.state);
+                      closeDialog();
+                    }}
+                  >
+                    Replace
                   </ActionButton>
                 </ButtonRow>
               </>

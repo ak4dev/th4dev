@@ -8,8 +8,7 @@
  * snaps to. The widest bracket any lever can present is the monthly withdrawal
  * range, whose ceiling the plan may raise as far as $1,000,000, and even that
  * lands within a dollar of the true root; the $10,000 default ceiling lands
- * within a cent, and the narrower contribution (0-5000) and gain (0-30) ranges
- * resolve far finer still.
+ * within a cent.
  */
 const ITERATIONS = 20;
 

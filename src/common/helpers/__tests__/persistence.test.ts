@@ -13,15 +13,17 @@ import {
   STORAGE_CONSENT_KEY,
   STORAGE_KEY,
   createPersistScheduler,
+  createStateLink,
   loadConsent,
   loadPersistedState,
   purgeStoredData,
   saveConsent,
-  savePersistedState,
   storeOrNull,
 } from "../persistence";
-import type { Storeish } from "../persistence";
+import type { StateLink, Storeish } from "../persistence";
 import { DEFAULT_STATE } from "../state-manager";
+import type { NormalizedState } from "../state-manager";
+import { saveScenario } from "../scenario-manager";
 
 /* ==================================================
  * Fakes
@@ -185,7 +187,7 @@ describe("saveConsent", () => {
     const store = fakeStore();
     saveConsent(true, store);
     expect(loadConsent(store)).toBe(true);
-    savePersistedState({ ...DEFAULT_STATE, theme: "dracula" }, store);
+    createStateLink(store).save({ ...DEFAULT_STATE, theme: "dracula" });
     expect(store.map.has(STORAGE_KEY)).toBe(true);
   });
 
@@ -264,20 +266,110 @@ describe("loadPersistedState", () => {
   });
 });
 
-describe("savePersistedState", () => {
+describe("createStateLink", () => {
   it("round-trips through the store", () => {
     const store = fakeStore();
-    savePersistedState({ ...DEFAULT_STATE, activePage: "f" }, store);
+    createStateLink(store).save({ ...DEFAULT_STATE, activePage: "f" });
     expect(loadPersistedState("f", store)?.activePage).toBe("f");
   });
 
   it("does not throw when the store is missing or full", () => {
-    expect(() => {
-      savePersistedState(DEFAULT_STATE, null);
-    }).not.toThrow();
-    expect(() => {
-      savePersistedState(DEFAULT_STATE, throwingStore());
-    }).not.toThrow();
+    for (const store of [null, throwingStore()]) {
+      const link = createStateLink(store);
+      expect(() => {
+        link.save(DEFAULT_STATE);
+      }).not.toThrow();
+      expect(link.pull("f")).toBeNull();
+    }
+  });
+
+  it("writes again after the record was purged from under it", () => {
+    // Opting out and back in without touching the plan: the state is the one
+    // last saved, and the record it was saved to is gone
+    const store = fakeStore();
+    const link = createStateLink(store);
+    link.save(DEFAULT_STATE);
+    purgeStoredData(store);
+    link.save(DEFAULT_STATE);
+    expect(store.map.has(STORAGE_KEY)).toBe(true);
+  });
+
+  describe("two tabs on one record", () => {
+    /** A tab: its own state, saved and synced the way App does it */
+    const openTab = (store: Storeish, activePage: string) => {
+      const link: StateLink = createStateLink(store);
+      let state: NormalizedState = {
+        ...(loadPersistedState(activePage, store) ?? DEFAULT_STATE),
+        activePage,
+      };
+      return {
+        get: () => state,
+        edit: (change: Partial<NormalizedState>) => {
+          state = { ...state, ...change };
+          link.save(state);
+        },
+        /** The storage event, or the tab coming back into view */
+        hears: () => {
+          const theirs = link.pull(state.activePage);
+          if (theirs) {
+            state = theirs;
+            link.save(state);
+          }
+          return theirs !== null;
+        },
+      };
+    };
+    const withScenario = (state: NormalizedState) => ({
+      scenarios: saveScenario("Mine", state, state.scenarios),
+    });
+
+    it("keeps a scenario saved in one when the other is used", () => {
+      // The defect: the older tab wrote its own copy over the newer record,
+      // and merely opening the calculator in it was enough
+      const store = fakeStore();
+      const older = openTab(store, "landing");
+      older.edit({ theme: "nord" });
+      const newer = openTab(store, "f");
+      newer.edit(withScenario(newer.get()));
+      older.hears();
+      older.edit({ activePage: "f" });
+      expect(loadPersistedState("f", store)?.scenarios).toHaveLength(1);
+      expect(older.get().scenarios[0].name).toBe("Mine");
+    });
+
+    it("takes the plan and leaves the page alone", () => {
+      const store = fakeStore();
+      const reading = openTab(store, "landing");
+      const working = openTab(store, "f");
+      working.edit({ theme: "dracula" });
+      expect(reading.hears()).toBe(true);
+      expect(reading.get().theme).toBe("dracula");
+      expect(reading.get().activePage).toBe("landing");
+    });
+
+    it("settles at once instead of answering each other for ever", () => {
+      // The two pages differ, so each tab's own state never equals the record
+      // the other wrote. Writing it back would be heard, and answered, without
+      // end
+      const store = fakeStore();
+      const a = openTab(store, "landing");
+      const b = openTab(store, "f");
+      a.edit({ theme: "nord" });
+      const setItem = vi.spyOn(store, "setItem");
+      expect(b.hears()).toBe(true);
+      expect(a.hears()).toBe(false);
+      expect(b.hears()).toBe(false);
+      expect(setItem).not.toHaveBeenCalled();
+    });
+
+    it("ignores a record it cannot read", () => {
+      const store = fakeStore();
+      const tab = openTab(store, "f");
+      tab.edit({ theme: "nord" });
+      store.setItem(STORAGE_KEY, "{not json");
+      expect(tab.hears()).toBe(false);
+      expect(tab.get().theme).toBe("nord");
+    });
   });
 });
 

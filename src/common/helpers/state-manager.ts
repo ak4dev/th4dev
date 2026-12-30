@@ -80,6 +80,16 @@ export type NormalizedState = Omit<
 };
 
 /**
+ * What a scenario snapshot carries: the plan, minus the configuration around
+ * it. The scenario list, the page and the stock endpoint belong to the
+ * session, and the endpoint holds the user's API key.
+ */
+export type PlanSnapshot = Pick<
+  NormalizedState,
+  "theme" | "sliders" | "inputs" | "toggles" | "budgetItems"
+> & { stock: { holdings: PortfolioHolding[] } };
+
+/**
  * Alpha Vantage needs a personal API key.  The `demo` key this used to ship
  * answers GLOBAL_QUOTE for IBM alone, so a first fetch of the user's own
  * holdings always failed — and failed opaquely.  The placeholder states the
@@ -447,7 +457,9 @@ const toRows = (value: unknown): unknown[] | undefined =>
   Array.isArray(value) ? (value as unknown[]) : undefined;
 
 /**
- * Clones one validated holding with its symbol normalised and its unusable
+ * Clones one validated holding with its symbol normalised, its allocation
+ * held to a share of the portfolio, as the allocation box holds it (-50% and
+ * 150% used to pass the "must equal 100%" check together), and its unusable
  * decorations blanked: a zero/negative/NaN price, and a projectionStartDate
  * that does not parse (the panel divides by the elapsed time since that date,
  * so a non-date string renders "$NaN" as the required price today).  The
@@ -459,6 +471,7 @@ function sanitizeHolding(h: PortfolioHolding): PortfolioHolding {
   return {
     ...h,
     symbol: normalizeStockSymbol(h.symbol),
+    allocationPct: Math.min(MAX_ALLOCATION_PCT, Math.max(0, h.allocationPct)),
     currentPrice: usablePrice(h.currentPrice),
     startPrice: usablePrice(h.startPrice),
     projectionStartDate:
@@ -518,6 +531,25 @@ function normalizeHoldings(stock: RawStock): PortfolioHolding[] {
 }
 
 /**
+ * One saved scenario's plan, cleaned like any other and cut down to what a
+ * snapshot is meant to carry. Older builds snapshotted the whole session, so
+ * their scenarios still hold the stock endpoint with the API key inside it,
+ * and every plain export went on repeating it.
+ */
+function normalizeSnapshot(raw: TH4State): PlanSnapshot {
+  const { theme, sliders, inputs, toggles, stock, budgetItems } =
+    normalizeState(raw);
+  return {
+    theme,
+    sliders,
+    inputs,
+    toggles,
+    stock: { holdings: stock.holdings },
+    budgetItems,
+  };
+}
+
+/**
  * Fills any missing or undefined fields in a raw TH4State with their
  * defaults, drops malformed rows and out-of-range values, and returns a
  * fully populated state object safe for direct assignment to React state
@@ -574,7 +606,7 @@ export function normalizeState(raw: TH4State): NormalizedState {
       .map((item) => (item.amount >= 0 ? item : { ...item, amount: 0 })),
     scenarios: (raw.scenarios ?? [])
       .filter(isValidScenario)
-      .map((s) => ({ ...s, state: normalizeState(s.state) })),
+      .map((s) => ({ ...s, state: normalizeSnapshot(s.state) })),
     activePage: raw.activePage ?? DEFAULT_STATE.activePage,
   };
 }

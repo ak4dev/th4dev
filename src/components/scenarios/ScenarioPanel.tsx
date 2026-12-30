@@ -14,6 +14,7 @@ import {
   saveScenario,
   deleteScenario,
   renameScenario,
+  restoreScenario,
   getSnapshotPreview,
   MAX_SCENARIOS,
   type ScenarioSnapshot,
@@ -67,6 +68,17 @@ const ScenarioCard = styled("div", {
   gap: "8px",
 });
 
+/** What the last click replaced or removed, and the way back */
+const UndoRow = styled("div", {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  marginBottom: "12px",
+  fontSize: "0.8rem",
+  color: "$foreground",
+});
+
 const CardTop = styled("div", {
   display: "flex",
   justifyContent: "space-between",
@@ -81,7 +93,7 @@ const ScenarioName = styled("span", {
 
 const ScenarioMeta = styled("span", {
   fontSize: "0.72rem",
-  color: "$comment",
+  color: "$label",
 });
 
 const CardActions = styled("div", {
@@ -127,12 +139,41 @@ export default function ScenarioPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
 
+  /**
+   * Loading replaces the plan on screen and deleting throws a saved one away,
+   * and neither asks first: comparing scenarios means loading one after
+   * another. So the last of either can be taken back.
+   */
+  const [undo, setUndo] = useState<{
+    did: string;
+    restore: (current: ScenarioSnapshot[]) => void;
+  } | null>(null);
+
   const canSave = newName.trim().length > 0 && scenarios.length < MAX_SCENARIOS;
 
   const handleSave = () => {
     if (!canSave) return;
     setScenarios(saveScenario(newName.trim(), currentState, scenarios));
     setNewName("");
+    setUndo(null);
+  };
+
+  const handleLoad = (scenario: ScenarioSnapshot) => {
+    const before = currentState;
+    onLoadScenario(scenario.state);
+    setUndo({
+      did: `Loaded "${scenario.name}" over your plan.`,
+      restore: () => onLoadScenario(before),
+    });
+  };
+
+  const handleDelete = (scenario: ScenarioSnapshot, index: number) => {
+    setScenarios(deleteScenario(scenario.id, scenarios));
+    setUndo({
+      did: `Deleted "${scenario.name}".`,
+      restore: (current) =>
+        setScenarios(restoreScenario(scenario, index, current)),
+    });
   };
 
   /** Set by Escape so the blur a browser fires on unmount cannot commit */
@@ -174,13 +215,31 @@ export default function ScenarioPanel({
         </PanelButton>
       </SaveRow>
 
+      <div role="status">
+        {undo && (
+          <UndoRow>
+            {undo.did}
+            <PanelButton
+              color="muted"
+              size="sm"
+              onClick={() => {
+                undo.restore(scenarios);
+                setUndo(null);
+              }}
+            >
+              Undo
+            </PanelButton>
+          </UndoRow>
+        )}
+      </div>
+
       <ScenarioList>
         {scenarios.length === 0 && (
           <EmptyMessage css={{ padding: "16px 0" }}>
             No saved scenarios yet. Save one to compare later.
           </EmptyMessage>
         )}
-        {scenarios.map((s) => {
+        {scenarios.map((s, index) => {
           const preview = getSnapshotPreview(s);
           const isEditing = editingId === s.id;
 
@@ -212,10 +271,7 @@ export default function ScenarioPanel({
                 {preview.returnPct}% · {preview.years}yr
               </ScenarioMeta>
               <CardActions>
-                <PanelButton
-                  color="green"
-                  onClick={() => onLoadScenario(s.state)}
-                >
+                <PanelButton color="green" onClick={() => handleLoad(s)}>
                   Load
                 </PanelButton>
                 {!isEditing && (
@@ -223,10 +279,7 @@ export default function ScenarioPanel({
                     Rename
                   </PanelButton>
                 )}
-                <PanelButton
-                  color="red"
-                  onClick={() => setScenarios(deleteScenario(s.id, scenarios))}
-                >
+                <PanelButton color="red" onClick={() => handleDelete(s, index)}>
                   Delete
                 </PanelButton>
               </CardActions>

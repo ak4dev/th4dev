@@ -17,11 +17,7 @@ import { differenceInCalendarMonths } from "date-fns/differenceInCalendarMonths"
 import { format } from "date-fns/format";
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
 import { planAnchor } from "./investment-growth-calculator";
-import type {
-  DisplayTrack,
-  LineGraphEntry,
-  RolloverAmounts,
-} from "../types/types";
+import type { DisplayTrack, LineGraphEntry } from "../types/types";
 import type { PercentileBand } from "./monte-carlo";
 
 /* ---------- Display track ---------- */
@@ -156,22 +152,13 @@ export function buildChartRows({
 /* ---------- Ending balance ---------- */
 
 /**
- * Both tracks of a lane's ending balance, for rolling into another lane.
- *
- * The last matrix entry already carries both, so the display toggle does not
- * enter into it. A 0-year lane has no entries at all, and ends where it
- * started - on both tracks, since no time has passed to deflate.
+ * A lane's ending balance in nominal dollars, for rolling into another lane.
+ * A 0-year lane has no entries at all, and ends where it started.
  */
-export function endingAmounts(
+export const endingBalance = (
   matrix: LineGraphEntry[],
   initialAmount: number,
-): RolloverAmounts {
-  const last = matrix.at(-1);
-  if (!last) {
-    return { nominal: initialAmount, inflationAdjusted: initialAmount };
-  }
-  return { nominal: last.nominal, inflationAdjusted: last.real };
-}
+): number => matrix.at(-1)?.nominal ?? initialAmount;
 
 /* ---------- Table rows ---------- */
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   normalizeStockSymbol,
   extractStockPrice,
+  stockHost,
   extractQuoteSymbol,
   validateStockUrlTemplate,
   fetchStockData,
@@ -60,6 +61,47 @@ describe("normalizeStockSymbol", () => {
 });
 
 // ── extractStockPrice ─────────────────────────────────────────────────────────
+
+describe("extractStockPrice - the shapes providers answer in", () => {
+  it("reads Finnhub's single letters", () => {
+    // `c` is the current price and `pc` the previous close
+    const quote = { c: 261.74, d: 2.29, dp: 0.88, h: 263, l: 260, o: 261 };
+    expect(extractStockPrice({ ...quote, pc: 259.45, t: 1 })).toBe(261.74);
+    // and answers a ticker it does not know with zeros
+    expect(extractStockPrice({ ...quote, c: 0, pc: 0 })).toBeUndefined();
+  });
+
+  it("does not stop at a thousands separator", () => {
+    expect(extractStockPrice({ price: "1,234.50" })).toBe(1234.5);
+  });
+
+  it("prefers the price to a figure about the price, whatever the order", () => {
+    expect(extractStockPrice({ priceChange: 1.2, price: 145 })).toBe(145);
+    expect(
+      extractStockPrice({ priceChangePercent: 0.8, regularMarketPrice: 145 }),
+    ).toBe(145);
+    expect(extractStockPrice({ previousClosePrice: 140 })).toBeUndefined();
+  });
+
+  it("reads the first entry of a list", () => {
+    expect(extractStockPrice([{ symbol: "AAPL", price: 145.8 }])).toBe(145.8);
+    expect(extractStockPrice([])).toBeUndefined();
+  });
+});
+
+describe("stockHost", () => {
+  it("names the server a template sends to, port and all", () => {
+    expect(stockHost("https://api.example.com/q?s={symbol}&key=SECRET")).toBe(
+      "api.example.com",
+    );
+    expect(stockHost("http://localhost:8080/{symbol}")).toBe("localhost:8080");
+  });
+
+  it("has no answer for something that is not an address", () => {
+    expect(stockHost("not a url {symbol}")).toBeNull();
+    expect(stockHost("")).toBeNull();
+  });
+});
 
 describe("extractStockPrice", () => {
   it("extracts price from Alpha Vantage Global Quote format", () => {

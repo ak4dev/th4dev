@@ -3,11 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import html2canvas from "html2canvas";
-import {
-  generatePdfReport,
-  dynamicWithdrawalAssumptions as reExportedFromRenderer,
-  type PdfReportData,
-} from "../pdf-export";
+import { jsPDF } from "jspdf";
+import { generatePdfReport } from "../pdf-export";
 import { dynamicWithdrawalAssumptions } from "../pdf-report-data";
 
 const { doc } = vi.hoisted(() => ({
@@ -31,7 +28,9 @@ vi.mock("html2canvas", () => ({ default: vi.fn() }));
 
 const A4_BOTTOM_MARGIN_Y = 297 - 20;
 
-const report = (overrides: Partial<PdfReportData> = {}): PdfReportData => ({
+const report = (
+  overrides: Partial<Parameters<typeof generatePdfReport>[0]> = {},
+): Parameters<typeof generatePdfReport>[0] => ({
   generatedAt: "2026-01-15 12:00",
   assumptions: [
     { label: "Initial Amount", value: "$100,000" },
@@ -293,8 +292,11 @@ describe("pdf-report-data", () => {
     expect(data).not.toContain("html2canvas");
   });
 
-  it("is the single definition, re-exported by the renderer unchanged", () => {
-    expect(reExportedFromRenderer).toBe(dynamicWithdrawalAssumptions);
+  it("is compressed, or the chart alone is over 4 MB of raw pixels", async () => {
+    await generatePdfReport({ generatedAt: "", assumptions: [], metrics: [] });
+    expect(vi.mocked(jsPDF)).toHaveBeenCalledWith(
+      expect.objectContaining({ compress: true }),
+    );
   });
 });
 

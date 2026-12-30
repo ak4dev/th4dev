@@ -74,11 +74,6 @@ export function resolveRouting(loc: RoutingLocation): Routing {
   return { rootOrigin: null, explicitPage: pageParam, defaultPage: subdomain };
 }
 
-export interface BootstrapResult extends Routing {
-  /** True when a navigation to `rootOrigin` was requested */
-  redirected: boolean;
-}
-
 /**
  * Resolves the routing for the live location and performs its side effects:
  * a redirect off a page subdomain, or tidying the ?p= param out of the URL.
@@ -86,14 +81,14 @@ export interface BootstrapResult extends Routing {
  * The resolve happens first, so `explicitPage` is captured before ?p= is
  * deleted — reversing that drops the page the visitor asked for.
  */
-export function bootstrapRouting(): BootstrapResult {
+export function bootstrapRouting(): Routing {
   const routing = resolveRouting(window.location);
 
   // Redirect subdomain visits to the root origin so localStorage is unified
   if (routing.rootOrigin) {
     const page = routing.explicitPage ?? routing.defaultPage;
     window.location.replace(`${routing.rootOrigin}?p=${page}`);
-    return { ...routing, redirected: true };
+    return routing;
   }
 
   // Clean up the ?p= query param after reading so the URL stays tidy
@@ -102,5 +97,5 @@ export function bootstrapRouting(): BootstrapResult {
     url.searchParams.delete("p");
     window.history.replaceState(null, "", url.toString());
   }
-  return { ...routing, redirected: false };
+  return routing;
 }

@@ -16,7 +16,7 @@
 
 import { InvestmentCalculator, toMonths } from "./investment-growth-calculator";
 import { noWithdrawalBalance, solveForTarget } from "./solve-for-target";
-import { displayTrack, endingAmounts } from "./growth-rows";
+import { displayTrack, endingBalance } from "./growth-rows";
 import { parseAmountInput } from "./format";
 import {
   DEFAULT_PROJECTED_GAIN,
@@ -45,7 +45,6 @@ import type {
   InputValues,
   LineGraphEntry,
   PlanInputs,
-  RolloverAmounts,
   SliderValues,
   TogglesState,
 } from "../types/types";
@@ -72,8 +71,8 @@ export interface Lane {
   matrix: LineGraphEntry[];
   /** Every month the engine recorded, for schedules that step by month */
   monthlyMatrix: LineGraphEntry[];
-  /** Ending balance on both tracks, for rolling into the other lane */
-  ending: RolloverAmounts;
+  /** Ending balance in nominal dollars, for rolling into the other lane */
+  ending: number;
   /** Positive monthly withdrawals actually applied, in simulation order */
   withdrawals: number[];
   /** Positive early draws actually paid, before `withdrawals` begin */
@@ -171,8 +170,9 @@ export interface Lane {
 }
 
 /** A rollover landing in a lane: what arrives, and when */
-export interface RolloverInto {
-  amounts: RolloverAmounts;
+interface RolloverInto {
+  /** Nominal dollars */
+  amount: number;
   year: number;
 }
 
@@ -182,7 +182,7 @@ export interface RolloverInto {
  * This is the single gate for every tool — its switch, its panel, and the work
  * behind it. Gating the switches alone left a panel that could not be closed
  * once Advanced went off; gating the panels alone left Monte Carlo running
- * five hundred simulations for a cone with no visible off switch.
+ * thousands of simulations for a cone with no visible off switch.
  */
 export const isTool = (t: TogglesState, key: keyof FeatureToggles): boolean =>
   t.advanced && t[key];
@@ -316,7 +316,7 @@ export function buildLane(
     inflationPct: s.yearlyInflation ?? DEFAULT_INFLATION_RATE,
     annualFeePct: isTool(t, "fees") ? s[key("annualFee")] || 0 : 0,
     rollOver: roll !== undefined,
-    investmentToRoll: roll?.amounts ?? 0,
+    investmentToRoll: roll?.amount ?? 0,
     yearOfRollover: roll?.year,
     dynamicWithdrawal: dynamic
       ? {
@@ -356,7 +356,7 @@ export function buildLane(
   const total = ends[track];
   const matrix = calc.getGrowthMatrix();
   const monthlyMatrix = calc.getMonthlyMatrix();
-  const ending = endingAmounts(matrix, initialAmount);
+  const ending = endingBalance(matrix, initialAmount);
   const withdrawals = calc.getWithdrawalSchedule().filter((m) => m > 0);
   const earlyDraws = calc.getEarlyDrawSchedule().filter((m) => m > 0);
 
@@ -541,7 +541,7 @@ export function buildLanes(
     isRollover(ctx.toggles) &&
     toMonths(A.plan.yearsOfGrowth) <= toMonths(bYears);
   const roll = rolloverApplied
-    ? { amounts: A.ending, year: A.plan.yearsOfGrowth }
+    ? { amount: A.ending, year: A.plan.yearsOfGrowth }
     : undefined;
   return { A, B: buildLane("B", ctx, today, roll), rolloverApplied };
 }
@@ -601,18 +601,16 @@ export function solveLaneTarget(
   // A goal is still bounded, and still only ever moves this one input. Where
   // the bound is what stops it, Lane.targetCapped says so on screen against
   // the same figure.
-  const solution = solveForTarget(
+  const monthlyWithdrawal = solveForTarget(
     lane.plan,
     target,
     lane.track,
     lane.withdrawalSolveMax,
   );
   return {
-    ...(solution.monthlyWithdrawal === undefined
+    ...(monthlyWithdrawal === undefined
       ? {}
-      : {
-          [laneKey("monthlyWithdrawal", lane.id)]: solution.monthlyWithdrawal,
-        }),
+      : { [laneKey("monthlyWithdrawal", lane.id)]: monthlyWithdrawal }),
     [targetKey]: stored,
   };
 }

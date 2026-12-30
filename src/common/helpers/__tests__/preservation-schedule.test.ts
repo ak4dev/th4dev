@@ -1,215 +1,170 @@
 import { describe, it, expect } from "vitest";
 import { addMonths } from "date-fns/addMonths";
-import { addYears } from "date-fns/addYears";
 import {
-  buildScheduleMatrix,
+  buildScheduleRows,
+  dailyRows,
   withdrawalRowIndex,
+  type ScheduleRow,
 } from "../preservation-schedule";
 import { InvestmentCalculator } from "../investment-growth-calculator";
-import type {
-  InvestmentCalculatorProps,
-  LineGraphEntry,
-} from "../../types/types";
+import { monthlyGrowth } from "../plan-time";
+import type { InvestmentCalculatorProps } from "../../types/types";
 
 const today = new Date(2026, 0, 15);
 
-/** Mimics getGrowthMatrix(): entry i is dated today + (i + 1) years. */
-const yearly = (n: number): LineGraphEntry[] =>
-  Array.from({ length: n }, (_, i) => ({
-    x: addYears(today, i + 1),
-    nominal: 1000 * (i + 2),
-    real: 900 * (i + 2),
-  }));
-
-describe("buildScheduleMatrix", () => {
-  it("prepends a today row so that yearly index == years elapsed", () => {
-    const m = buildScheduleMatrix({
-      yearly: yearly(3),
-      initialValue: 1000,
-      granularity: "yearly",
-      today,
-    });
-    expect(m).toHaveLength(4);
-    expect(m[0]).toEqual({ x: today, nominal: 1000, real: 1000 });
-    expect(m[2]).toEqual({
-      x: addYears(today, 2),
-      nominal: 3000,
-      real: 2700,
-    });
-  });
-
-  it("interpolates monthly rows when the engine's months are not supplied", () => {
-    const m = buildScheduleMatrix({
-      yearly: yearly(3),
-      initialValue: 1000,
-      granularity: "monthly",
-      today,
-    });
-    expect(m).toHaveLength(37);
-    expect(m[0]).toEqual({ x: today, nominal: 1000, real: 1000 });
-    expect(m[12].x).toEqual(addYears(today, 1));
-    expect(m[12].nominal).toBe(2000);
-    expect(m[12].real).toBe(1800);
-    expect(m[24].x).toEqual(addYears(today, 2));
-    expect(m[36]).toEqual(yearly(3)[2]);
-  });
-
-  it("gives the today row the same balance on both tracks", () => {
-    // No time has passed, so the deflator is 1: today's balance is the same
-    // number whichever track the schedule is read on
-    const m = buildScheduleMatrix({
-      yearly: yearly(2),
-      initialValue: 12345,
-      granularity: "yearly",
-      today,
-    });
-    expect(m[0].nominal).toBe(12345);
-    expect(m[0].real).toBe(12345);
-  });
-
-  it("does not mutate the calculator matrix", () => {
-    const source = yearly(2);
-    buildScheduleMatrix({
-      yearly: source,
-      initialValue: 1000,
-      granularity: "monthly",
-      today,
-    });
-    expect(source).toEqual(yearly(2));
-  });
+const props = (
+  overrides: Partial<InvestmentCalculatorProps> = {},
+): InvestmentCalculatorProps => ({
+  initialAmount: 100000,
+  projectedGain: 7,
+  yearsOfGrowth: 10,
+  monthlyContribution: 0,
+  monthlyWithdrawal: 0,
+  withdrawalStartYear: 0,
+  inflationPct: 0,
+  ...overrides,
 });
 
-/* ==================================================
- * Recorded months vs. interpolated ones
- *
- * The engine simulates every month; the schedule used
- * to throw those balances away and draw a straight line
- * between year ends instead. These cases pin that the
- * monthly view now prints the path the plan took.
- * ================================================== */
-
-describe("buildScheduleMatrix – recorded monthly rows", () => {
-  const props = (
-    overrides: Partial<InvestmentCalculatorProps> = {},
-  ): InvestmentCalculatorProps => ({
-    initialAmount: 100000,
-    projectedGain: 10,
-    yearsOfGrowth: 3,
-    monthlyContribution: 0,
-    monthlyWithdrawal: 0,
-    withdrawalStartYear: 0,
-    inflationPct: 0,
-    ...overrides,
-  });
-
-  const run = (overrides: Partial<InvestmentCalculatorProps> = {}) => {
-    const calc = new InvestmentCalculator(props(overrides), today);
-    calc.calculateGrowth();
-    return calc;
-  };
-
-  /** The monthly schedule both ways, from one simulated plan */
-  const schedules = (calc: InvestmentCalculator) => ({
-    recorded: buildScheduleMatrix({
+/** Both views of one simulated plan's schedule */
+const schedule = (overrides: Partial<InvestmentCalculatorProps> = {}) => {
+  const plan = props(overrides);
+  const calc = new InvestmentCalculator(plan, today);
+  calc.calculateGrowth();
+  const rows = (granularity: "yearly" | "monthly") =>
+    buildScheduleRows({
       yearly: calc.getGrowthMatrix(),
       monthly: calc.getMonthlyMatrix(),
-      initialValue: 100000,
-      granularity: "monthly",
+      initialValue: plan.initialAmount,
+      monthlyGrowth: monthlyGrowth(plan.projectedGain, plan.annualFeePct),
+      granularity,
       today,
-    }),
-    interpolated: buildScheduleMatrix({
-      yearly: calc.getGrowthMatrix(),
-      initialValue: 100000,
-      granularity: "monthly",
-      today,
-    }),
+    });
+  return { calc, yearly: rows("yearly"), monthly: rows("monthly") };
+};
+
+describe("buildScheduleRows", () => {
+  it("opens on today, so that row index == years (or months) from today", () => {
+    const { yearly, monthly } = schedule();
+    expect(yearly[0]).toEqual({ x: today, balance: 100000, growth: 1 });
+    expect(monthly[0]).toEqual(yearly[0]);
+    expect(yearly).toHaveLength(11);
+    expect(monthly).toHaveLength(121);
+    monthly.forEach((row, i) => expect(row.x).toEqual(addMonths(today, i)));
   });
 
-  it("keeps row index == months from today, as interpolation did", () => {
-    const calc = run();
-    const { recorded, interpolated } = schedules(calc);
-    expect(recorded).toHaveLength(37);
-    expect(recorded).toHaveLength(interpolated.length);
-    expect(recorded[0]).toEqual({ x: today, nominal: 100000, real: 100000 });
-    recorded.forEach((row, i) => expect(row.x).toEqual(addMonths(today, i)));
+  it("grows a price at the plan's return, which a lone balance follows", () => {
+    // Nothing is paid in or out, so the plan's own balance IS the check
+    const { yearly, monthly } = schedule({ annualFeePct: 1 });
+    for (const row of [...yearly, ...monthly]) {
+      expect(row.growth).toBeCloseTo(row.balance / 100000, 4);
+    }
   });
 
-  it("keeps the same row count for a fractional horizon", () => {
-    const calc = run({ yearsOfGrowth: 10.5 });
-    const { recorded, interpolated } = schedules(calc);
-    expect(recorded).toHaveLength(127);
-    expect(recorded).toHaveLength(interpolated.length);
-    expect(recorded.at(-1)!.x).toEqual(addMonths(today, 126));
+  it("does not read money paid in as a rise in the share price", () => {
+    // $10,000 and $1,000 a month at 7%. The balance is nineteen times itself
+    // after ten years; a share that did that for the plan would have to
+    // return 34% a year.
+    const { yearly } = schedule({
+      initialAmount: 10000,
+      monthlyContribution: 1000,
+    });
+    expect(yearly[10].balance / 10000).toBeGreaterThan(19);
+    expect(yearly[10].growth).toBeCloseTo((1 + 0.07 / 12) ** 120, 10);
   });
 
-  it("puts the year-k checkpoint on row 12k, unchanged", () => {
-    const calc = run({ inflationPct: 3, monthlyContribution: 400 });
-    const { recorded } = schedules(calc);
-    calc
-      .getGrowthMatrix()
-      .forEach((yearRow, k) => expect(recorded[12 * (k + 1)]).toEqual(yearRow));
+  it("does not read money taken out as a fall in it", () => {
+    const spending = { monthlyWithdrawal: 1000 };
+    const { yearly } = schedule(spending);
+    expect(yearly[10].balance).toBeLessThan(100000);
+    expect(yearly[10].growth).toBe(schedule().yearly[10].growth);
   });
 
-  it("prints the balance the plan held, not a chord across the year", () => {
-    // Pure compounding: the true curve is convex, so the straight line
-    // between year ends sits ABOVE it everywhere in between
-    const calc = run();
-    const { recorded, interpolated } = schedules(calc);
-    const engineMonths = calc.getMonthlyMatrix();
-
-    expect(recorded[6].nominal).toBe(engineMonths[5].nominal);
-    expect(recorded[6].nominal).toBe(Math.floor(100000 * (1 + 0.1 / 12) ** 6));
-    expect(interpolated[6].nominal).toBeGreaterThan(recorded[6].nominal);
-  });
-
-  it("shows a mid-year withdrawal as a step on its own month", () => {
-    // Withdrawals of $2 000 start at 0.5 years. Interpolation smears that
-    // step across all twelve rows of year 1; the recorded path holds flat and
-    // then turns at row 6, which is where the plan actually turns.
-    const calc = run({
+  it("prints the balances the engine recorded, step and all", () => {
+    // Withdrawals of $2,000 start at half a year: the months before are flat
+    // and the drop falls on the month it happens
+    const { calc, monthly } = schedule({
       projectedGain: 0,
+      yearsOfGrowth: 1,
       monthlyWithdrawal: 2000,
       withdrawalStartYear: 0.5,
     });
-    const { recorded, interpolated } = schedules(calc);
-    const nominal = (rows: LineGraphEntry[]) => rows.map((r) => r.nominal);
-
-    expect(nominal(recorded).slice(0, 7)).toEqual(
-      Array<number>(7).fill(100000),
+    expect(monthly.slice(1).map((row) => row.balance)).toEqual(
+      calc.getMonthlyMatrix().map((entry) => entry.nominal),
     );
-    expect(nominal(recorded).slice(7, 13)).toEqual([
-      98000, 96000, 94000, 92000, 90000, 88000,
+    expect(monthly.map((row) => row.balance)).toEqual([
+      ...Array<number>(7).fill(100000),
+      98000,
+      96000,
+      94000,
+      92000,
+      90000,
+      88000,
     ]);
-    // The straight line spends the year's whole $12 000 evenly from row 1, so
-    // it is already $1 000 down before a cent has left the plan and $6 000
-    // down on the month the first withdrawal is actually taken
-    expect(interpolated[1].nominal).toBe(99000);
-    expect(interpolated[6].nominal).toBe(94000);
-    expect(recorded[6].nominal - interpolated[6].nominal).toBe(6000);
   });
 
-  it("leaves the yearly view alone even when months are supplied", () => {
-    const calc = run({ monthlyWithdrawal: 2000, withdrawalStartYear: 0.5 });
-    const withMonths = buildScheduleMatrix({
-      yearly: calc.getGrowthMatrix(),
-      monthly: calc.getMonthlyMatrix(),
-      initialValue: 100000,
-      granularity: "yearly",
-      today,
+  it("dates growth by the calendar on a horizon that ends mid-year", () => {
+    const { yearly } = schedule({ yearsOfGrowth: 2.5 });
+    expect(yearly).toHaveLength(4);
+    expect(yearly[3].growth).toBeCloseTo((1 + 0.07 / 12) ** 30, 10);
+  });
+
+  it("stays in the dollars of the day whatever the inflation", () => {
+    expect(schedule({ inflationPct: 5 }).yearly).toEqual(schedule().yearly);
+  });
+});
+
+describe("dailyRows", () => {
+  const row = (x: Date, balance: number, growth: number): ScheduleRow => ({
+    x,
+    balance,
+    growth,
+  });
+
+  it("gives one row per calendar day, from the first up to the next", () => {
+    const rows = dailyRows(
+      row(new Date(2026, 0, 1), 0, 1),
+      row(new Date(2026, 1, 1), 310, 2),
+    );
+    expect(rows).toHaveLength(31);
+    rows.forEach((day, d) => {
+      expect(day.x).toEqual(new Date(2026, 0, 1 + d));
+      expect(day.balance).toBe(10 * d);
+      expect(day.growth).toBeCloseTo(1 + d / 31, 10);
     });
-    expect(withMonths).toEqual([
-      { x: today, nominal: 100000, real: 100000 },
-      ...calc.getGrowthMatrix(),
-    ]);
   });
 
-  it("does not mutate either source matrix", () => {
-    const calc = run({ monthlyContribution: 250 });
-    const yearlySnapshot = [...calc.getGrowthMatrix()];
-    const monthlySnapshot = [...calc.getMonthlyMatrix()];
-    schedules(calc);
-    expect(calc.getGrowthMatrix()).toEqual(yearlySnapshot);
-    expect(calc.getMonthlyMatrix()).toEqual(monthlySnapshot);
+  it("spans the real days between rows anchored late in a month", () => {
+    // Rows anchored on the 31st clamp to Feb 28 and back out to Mar 31
+    const jan31 = new Date(2026, 0, 31);
+    const feb28 = new Date(2026, 1, 28);
+    const mar31 = new Date(2026, 2, 31);
+    expect(dailyRows(row(jan31, 0, 1), row(feb28, 1, 1))).toHaveLength(28);
+    expect(dailyRows(row(feb28, 0, 1), row(mar31, 1, 1))).toHaveLength(31);
+    // and a leap February has a day more
+    expect(
+      dailyRows(
+        row(new Date(2028, 1, 1), 0, 1),
+        row(new Date(2028, 2, 1), 1, 1),
+      ),
+    ).toHaveLength(29);
+  });
+
+  it("falls as well as rises", () => {
+    const rows = dailyRows(
+      row(new Date(2026, 2, 1), 1000, 1.5),
+      row(new Date(2026, 3, 1), 700, 1.2),
+    );
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i].balance).toBeLessThanOrEqual(rows[i - 1].balance);
+      expect(rows[i].growth).toBeLessThan(rows[i - 1].growth);
+    }
+  });
+
+  it("emits a single row when both fall on the same day", () => {
+    const day = new Date(2026, 3, 1);
+    expect(dailyRows(row(day, 100, 1), row(day, 200, 2))).toEqual([
+      row(day, 100, 1),
+    ]);
   });
 });
 
