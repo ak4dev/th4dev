@@ -1,0 +1,25 @@
+# One pull request a month for each of these at most, with everything in it.
+# Security fixes come separately, when there is one to be had.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      app:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /infra
+    schedule:
+      interval: monthly
+    groups:
+      infra:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

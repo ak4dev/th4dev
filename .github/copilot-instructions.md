@@ -46,11 +46,11 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 - **CSS-in-JS**: Stitches (`stitches.config.ts` for theme tokens)
 - **Components**: Radix UI primitives for accessible toggles, popovers, sliders
 - **Charts**: Recharts (`ComposedChart` with Area + Line)
-- **Testing**: Vitest with `globals: true`, test files in `src/**/__tests__/**/*.test.ts`
+- **Testing**: Vitest with `globals: false` (import `describe`, `it`, `expect`, `vi`), test files in `src/**/__tests__/**/*.test.ts`. Those run without a browser; what only one can answer goes in `browser-tests/`
 - **Formatting**: Prettier (pinned devDependency, default config) formats the whole repo — `npm run format` writes, `prettier --check .` verifies. Prettier's defaults put semicolons at EOL; match the surrounding file, never restyle it.
 - **Comments**: Only when clarifying non-obvious logic. No commented-out code.
 - **No emojis**: Never use emoji characters in UI text, labels, or code unless explicitly requested by the user.
-- **Theme colors**: Always use Stitches theme tokens (`$cyan`, `$green`, `$comment`, etc.) for colors. Never hardcode colors outside of `stitches.config.ts` theme definitions.
+- **Theme colors**: Always use Stitches theme tokens (`$cyan`, `$green`, `$comment`, etc.) for colors. Quiet TEXT is `$label`; `$comment` is for borders and fills, and is too faint to read in most themes. Never hardcode colors outside of `stitches.config.ts` theme definitions.
 - **Conventional Commits**: All commits must follow Conventional Commits format (`type(scope): description`).
 - **No auto-push**: Never `git push` unless the user explicitly asks. Commit locally only.
 
@@ -64,10 +64,9 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 
 ### State Management
 
-- Sliders: `Record<string, number>` (keyed by slider name)
-- Inputs: `Record<string, string>` (keyed by input name)
+- Sliders: `SliderValues`, inputs: `InputValues` — both keyed by the vocabulary in `app-constants.ts`, so a mistyped key does not compile
 - Toggles: Typed object (`TogglesState`)
-- All persisted to localStorage when user consents
+- All persisted to localStorage when user consents, through one `createStateLink` per tab: several tabs share the record, and each has to take in what the others save before it writes
 
 ### Calculator Engine
 
@@ -87,13 +86,14 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 
 1. Add the field to `TogglesState` in `src/common/types/types.ts`
 2. Add its default (`false`) to `DEFAULT_TOGGLES` in `src/common/helpers/state-manager.ts`
-3. Nothing to add to `isValidTH4State`: the guard iterates the keys of `DEFAULT_TOGGLES` (boolean-or-undefined for every key, an enum check for `monteCarloMode`; only `advanced`, `rollover`, `showInflation` and `portfolio` are required so older exports still import)
-4. Add the key, label and hint (what the tool changes) to `TOOL_TOGGLES` in `InvestmentCalculatorModern.tsx` (rendered as a `SwitchRow` in the Tools section)
+3. Nothing to add to `isValidTH4State`: the guard iterates the keys of `DEFAULT_TOGGLES` (a boolean or nothing for every switch, a string for the two that name a mode, whose value `normalizeState` checks; only `advanced`, `rollover`, `showInflation` and `portfolio` are required so older exports still import)
+4. Add the key, label and hint (what the tool changes) to `TOOL_TOGGLES` in `InvestmentCalculatorModern.tsx` (rendered as a `ToggleSwitch` in the Tools section)
 5. Conditionally render feature UI when the toggle is on
 
 ## Testing
 
 - Run app tests: `npx vitest run`
+- Run browser tests: `npm run test:browser` (builds the app, needs Chrome installed)
 - Run CDK tests: `cd infra && npx jest` (needs no `deploy-config.json`; tests use temp files)
 - Use `vi.useFakeTimers()` frozen to Jan 15, 2026 for time-sensitive tests
 - `InvestmentCalculator` class is instantiated fresh per test

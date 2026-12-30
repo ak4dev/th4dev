@@ -17,6 +17,7 @@
 #   - runs the same five checks CI does, before anything reaches AWS
 #   - says what commit is shipping, and warns if it is not what the remote has
 #   - polls the live site until it serves the entry chunk just built
+#   - warns when the live page has lost its caching rule or security headers
 #
 # Usage:
 #   scripts/deploy.sh              build, publish, verify
@@ -32,6 +33,8 @@ REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # One venv, reused: the install is slow enough that doing it per deploy would
 # be felt, and it is kept out of the repo so a build never sees it.
 VENV="${FI_AWS_VENV:-$HOME/.local/share/fi-deploy/awsenv}"
+# Pinned, because whatever this installs is handed the AWS credentials
+AWSCLI_VERSION=1.46.3
 
 DRY_RUN=0
 VERIFY=1
@@ -40,7 +43,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --no-verify) VERIFY=0 ;;
     -h | --help)
-      sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '3,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -78,8 +81,7 @@ else
     say "installing the aws CLI into $VENV (one time)"
     mkdir -p "$(dirname "$VENV")"
     python3 -m venv "$VENV"
-    "$VENV/bin/pip" install --quiet --upgrade pip
-    "$VENV/bin/pip" install --quiet awscli
+    "$VENV/bin/pip" install --quiet "awscli==$AWSCLI_VERSION"
   fi
   PATH="$VENV/bin:$PATH"
   export PATH
@@ -156,11 +158,23 @@ CURL_AUTH=()
 if [ -n "$SITE_AUTH" ]; then
   CURL_AUTH=(-u "$SITE_AUTH")
 fi
+# What the page has to be served WITH. Neither shows in a browser window, and
+# both have been missing from the live site without anyone noticing: a second
+# publisher overwrote these files without their caching rule, and the headers
+# were written down in the CDK stack but never attached to the distribution.
+check_headers() {
+  local headers header
+  headers="$(curl -fsS -o /dev/null -D - --max-time 20 "${CURL_AUTH[@]}" "$SITE/" 2> /dev/null || true)"
+  for header in cache-control content-security-policy x-frame-options x-content-type-options; do
+    grep -qi "^$header:" <<< "$headers" || warn "the live page is served without a $header header"
+  done
+}
 for attempt in 1 2 3 4 5 6; do
   LIVE="$(curl -fsS --max-time 20 "${CURL_AUTH[@]}" "$SITE/?cachebust=$(date +%s)" 2> /dev/null || true)"
   case "$LIVE" in
     *"$ENTRY"*)
       say "live: $SITE is serving $HEAD_SHA"
+      check_headers
       exit 0
       ;;
   esac

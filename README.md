@@ -50,7 +50,7 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   Indexed Spending is off.
 - **Monte Carlo simulation** — percentile bands (P10–P90) from randomized
   annual returns, in combined, individual, or rollover modes. Like every tool
-  toggle it is Advanced-mode only: leaving basic mode stops the simulation
+  toggle it is Advanced-mode only: leaving Advanced mode stops the simulation
   rather than hiding a cone that cannot be switched off. The seed is a
   fixed constant, so the same plan always draws the same cone. The return
   slider is the _arithmetic mean_ of the annual draw, so the simulated median
@@ -71,9 +71,15 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   **accounts**, and each says which. They are different pools: a lane drawing
   9% a year beside a lane that only saves reports the spending lane's risk
   next to a 10th percentile made almost entirely of the saving lane's money.
-- **Portfolio capital preservation** — required share prices per holding to
-  keep pace with the projection (live quotes via a configurable stock API)
-- **FIRE calculator, budget builder, scenario snapshots, PDF export**
+- **Portfolio capital preservation** — the share price each holding has to reach
+  for the plan to hold (live quotes via a configurable stock API). Prices grow at
+  the plan's own return after fees; money paid in or taken out changes how many
+  shares there are, not what each has to be worth. They are always in the dollars
+  of the day, because that is what a quote is in.
+- **FIRE calculator** — years to FIRE is read off the same engine as the chart,
+  run on every account and summed, so contributions stay level and stop when the
+  plan says. The plan's own withdrawals are left out.
+- **Budget builder, scenario snapshots, PDF export**
 
 ### Modelling defaults that changed
 
@@ -143,9 +149,11 @@ Why each is right:
 ```sh
 npm install
 npm --prefix infra install   # lint type-checks the CDK sources too
-npm run dev          # start Vite dev server (plain http, no local CA)
-npm run dev:https    # same, plus a mkcert TLS cert (see Local Subdomain Testing)
+npm run dev          # start Vite dev server (plain http, this machine only)
+npm run dev -- --host # same, but reachable from your network (e.g. a phone)
+npm run dev:https    # plus a mkcert TLS cert (see Local Subdomain Testing)
 npm test             # run vitest suite
+npm run test:browser # build the app and drive it in the installed Chrome
 npm run lint         # eslint, --max-warnings 0
 npm run typecheck    # tsc -b
 npm run format       # prettier --write .
@@ -156,6 +164,19 @@ npm run build        # tsc -b + vite build → dist/
 `npm run build` is side-effect free: it writes `dist/` and nothing else. The
 same five checks — `lint`, `typecheck`, `format:check`, `test`, `build` — run
 in CI (`.github/workflows/ci.yml`) and in CodeBuild (`buildspec.yml`).
+
+`npm run test:browser` runs in CI as well, as a job of its own. It covers what
+only a browser can answer: two tabs sharing one saved plan, pasting, what fits on
+a phone, where the keyboard is, and that the app works under the live site's
+content security policy. It downloads nothing and uses the Chrome already
+installed; point `FI_CHROME` at another Chromium to use that instead
+(`FI_CHROME=/usr/bin/chromium npm run test:browser`).
+
+The dev server answers this machine only. One the whole network can reach is also
+one that every flaw in it reaches, and Vite has had one that ran code on the
+developer's machine (CVE-2026-140097), so opening it up is a flag you pass rather
+than the default. To update dependencies use npm 11 (`npx npm@11 audit fix`): the
+npm that comes with Node 22 crashes on this lockfile.
 
 There are no npm workspaces here, so the root install does not populate
 `infra/node_modules`. `npm run lint` lints `infra/**/*.ts` with full type
@@ -168,7 +189,8 @@ The site deploys as a static bundle to S3 behind CloudFront. Hashed files
 under `assets/` are uploaded with a one-year immutable cache header; everything
 else (`index.html`) is `no-cache`, so a new deploy is picked up immediately.
 
-**There are two deploy paths, and only the first one is live today.**
+**There are two deploy paths, and only the first one is live today.** Pushing to
+`master` is neither: it runs the checks and publishes nothing.
 
 `fi.ak4.dev` is currently served by a CloudFront distribution and an S3 bucket
 that were created by hand and belong to no CloudFormation stack. The CDK app
@@ -192,7 +214,13 @@ the same five checks CI does **before** anything reaches AWS, prints the commit
 being shipped and warns when it is not what the remote has, and then polls the
 live site until it serves the content-hashed entry chunk that was just built —
 so a deploy that uploaded but never became visible is reported as a failure
-rather than a success.
+rather than a success. It ends by warning if the page is served without its
+caching rule or its security headers.
+
+The security headers on the live site come from a CloudFront response headers
+policy attached to the distribution by hand. It repeats the one in
+`infra/lib/static-site-stack.ts`; change them together. The browser tests run the
+app under the stack's copy.
 
 It reads `FI_BUCKET` and `FI_DIST_ID` from the environment and has **no
 defaults**, so the script names no bucket, distribution, account or domain.
@@ -249,10 +277,11 @@ First-time prerequisites for the CDK path, in this order:
 Every stack deploys to `us-east-1` (CloudFront only accepts ACM certificates
 from that region); any other `region` in `deploy-config.json` is rejected.
 
-**CodeBuild**: `buildspec.yml` installs, runs the same lint/typecheck/format/
-test gate as GitHub Actions, builds, and emits `dist/` as the artifact. That
-artifact carries no cache-control metadata; anything that publishes it
-directly must reproduce the policy CDK owns.
+**CodeBuild**: an AWS pipeline runs `buildspec.yml` on every push to `master`: the
+same lint/typecheck/format/test gate as GitHub Actions, then a build. Its publish
+step is switched off on purpose. It used to copy the build to the live bucket a
+few minutes after each push, without the cache-control metadata and without
+clearing CloudFront, so it undid part of every deploy made in the meantime.
 
 ## Local Subdomain Testing
 

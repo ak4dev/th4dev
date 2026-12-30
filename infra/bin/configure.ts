@@ -15,11 +15,18 @@ import type { DeployConfig, DeploymentTarget } from "../lib/config";
 const CONFIG_PATH = path.resolve(__dirname, "..", "deploy-config.json");
 
 function loadExisting(): DeployConfig {
+  // Only a missing file means "nothing configured yet". One that is there and
+  // cannot be read holds targets somebody typed in, and starting afresh would
+  // write over them.
+  if (!fs.existsSync(CONFIG_PATH)) return { deployments: [] };
   try {
     const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
     return JSON.parse(raw) as DeployConfig;
-  } catch {
-    return { deployments: [] };
+  } catch (err) {
+    throw new Error(
+      `deploy-config.json is there but cannot be read (${err instanceof Error ? err.message : String(err)}). Fix or remove it, then run this again.`,
+      { cause: err },
+    );
   }
 }
 
@@ -30,7 +37,7 @@ function save(config: DeployConfig): void {
     "utf-8",
   );
   console.log(
-    `\n✅ Saved ${config.deployments.length} deployment(s) to deploy-config.json`,
+    `\nSaved ${config.deployments.length} deployment(s) to deploy-config.json`,
   );
 }
 

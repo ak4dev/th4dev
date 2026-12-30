@@ -38,11 +38,12 @@ artifacts:
   discard-paths: no # keep folder structure inside dist
 
 
-# NOTE: this artifact carries no cache-control metadata. The immutable
-# `assets/` vs. no-cache `index.html` policy lives in exactly one place —
-# the CDK BucketDeployment pair in infra/lib/static-site-stack.ts — which is
-# the supported deployment path (`npm run deploy`). Anything that publishes
-# this artifact directly must reproduce that policy itself.
+# NOTE: this artifact is a check, not a release. It carries no cache-control
+# metadata, so publishing it straight to the bucket replaces the live files
+# with copies that browsers may go on showing after the next release. The
+# pipeline that runs this on every push to master therefore has its publish
+# step switched off, and scripts/deploy.sh is what ships the site (see the
+# README's Deployment section).
 
 # Optional: if you want to produce reports (e.g. for tests) later
 # reports:

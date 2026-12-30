@@ -28,7 +28,7 @@ try {
       ? "No deploy-config.json found."
       : `Could not load deploy-config.json: ${err instanceof Error ? err.message : String(err)}`;
   console.error(
-    `⚠ ${problem}\n  Run \`npm run configure\` to set up deployment targets.\n`,
+    `${problem}\n  Run \`npm run configure\` to set up deployment targets.\n`,
   );
   process.exit(1);
 }

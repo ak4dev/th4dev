@@ -20,7 +20,7 @@ childcare only for years 0-5.
 
 ### Type Changes
 
-**`src/common/types/types.ts`** — Extend `BudgetItem`:
+**`src/common/helpers/budget-manager.ts`** — Extend `BudgetItem`:
 
 ```ts
 export interface BudgetItem {
@@ -50,7 +50,7 @@ export interface BudgetItem {
 **`src/components/budget/BudgetPanel.tsx`**:
 
 - Add two optional number inputs per budget row: "Start Year" and
-  "End Year" with spinner-free styling (matching `inputStyles`)
+  "End Year" with spinner-free styling (matching `compactModernInputStyles`)
 - Default Start Year = 0, End Year = blank (interpreted as no end)
 - Display active/inactive status per item based on a "preview year"
   slider at the top of the panel
@@ -550,7 +550,7 @@ All features follow these project conventions:
 
 - TypeScript strict mode, Prettier-formatted (`npm run format`)
 - Stitches for styled components, Radix UI for interactive primitives
-- Number inputs use `inputStyles` from `src/common/constants/input-styles.ts`
+- Number inputs use `compactModernInputStyles` from `src/common/constants/input-styles.ts`
 - Spinner-free inputs: `type="text"` with `inputMode="decimal"`
 - Toggles: add to `TogglesState` (types.ts only — never redeclare it) and
   `DEFAULT_TOGGLES` (state-manager.ts; `isValidTH4State` iterates
