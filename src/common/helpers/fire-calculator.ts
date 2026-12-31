@@ -174,6 +174,11 @@ const savingUntil = (a: FireAccount): number | undefined =>
  *
  * Each account runs through the plan's own engine, at its own return and fee,
  * paying in what the plan pays in and stopping when the plan stops.
+ *
+ * Field by field, never a spread: what arrives here is a whole plan, whatever
+ * FireAccount says it is, and everything else in it would come along. A
+ * spending rule drained the savings from the first month, so the answer was
+ * "never", and a rollover put A's balance into B while A went on holding it.
  */
 export function yearsToFire(
   accounts: readonly FireAccount[],
@@ -183,7 +188,10 @@ export function yearsToFire(
   if (target <= 0 || savings(accounts) >= target) return 0;
   const lines = accounts.map((account) => {
     const calc = new InvestmentCalculator({
-      ...account,
+      initialAmount: account.initialAmount,
+      projectedGain: account.projectedGain,
+      annualFeePct: account.annualFeePct,
+      monthlyContribution: account.monthlyContribution,
       inflationPct,
       yearsOfGrowth: MAX_YEARS_OF_GROWTH,
       contributionStopYear: savingUntil(account),

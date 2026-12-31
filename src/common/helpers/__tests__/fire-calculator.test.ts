@@ -10,7 +10,7 @@ import {
   type FireInputs,
 } from "../fire-calculator";
 import { InvestmentCalculator } from "../investment-growth-calculator";
-import type { InvestmentCalculatorProps } from "../../types/types";
+import type { InvestmentCalculatorProps, PlanInputs } from "../../types/types";
 
 /** One account that never stops paying in, unless a test says otherwise */
 const account = (
@@ -240,6 +240,35 @@ describe("yearsToFire", () => {
     );
     expect(reached).toBeGreaterThan(0);
     expect(yearsToFire(pair, 3, 1e6)).toBe(reached + 1);
+  });
+
+  it("reads a plan's savings and nothing else in it", () => {
+    // The page hands over whole plans. A spending rule that came along emptied
+    // the pot from the first month, so FIRE was "never", and a rollover was
+    // counted twice: in the account it reached and in the one it had left
+    const saver = account(200_000, 1_000, 7);
+    const plan: PlanInputs = {
+      ...saver,
+      inflationPct: 2.5,
+      monthlyWithdrawal: 900,
+      withdrawalStartYear: 3,
+      withdrawalTaxPct: 25,
+      spendingKeepsPace: true,
+      dynamicWithdrawal: { ratePct: 4, floor: 2_000, ceiling: 10_000 },
+      earlyAccess: {
+        monthlyDraw: 500,
+        startYear: 0,
+        rothBasis: 50_000,
+        annualConversion: 0,
+      },
+      rollOver: true,
+      investmentToRoll: 500_000,
+      yearOfRollover: 5,
+    };
+    // By the closed form above: $3,303,260 after 32 years, against a goal
+    // that has risen to $3,305,700, and past it within the 33rd
+    expect(yearsToFire([saver], 2.5, 1_500_000)).toBe(33);
+    expect(yearsToFire([plan], 2.5, 1_500_000)).toBe(33);
   });
 });
 
