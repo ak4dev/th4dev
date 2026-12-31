@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SliderValues, TogglesState } from "../../types/types";
+import type { Cashflow } from "../cashflow-manager";
 import { buildLanes } from "../lane-model";
 import { planCaveats, seppChecks } from "../plan-checks";
 import {
@@ -13,6 +14,7 @@ const TODAY = new Date(2026, 0, 15);
 const build = (
   toggles: Partial<TogglesState> = {},
   sliders: Partial<SliderValues> = {},
+  cashflows: Cashflow[] = [],
 ) => {
   const t = { ...DEFAULT_TOGGLES, advanced: true, ...toggles };
   const { A, B } = buildLanes(
@@ -25,6 +27,7 @@ const build = (
       },
       inputs: { ...DEFAULT_INPUTS, currentAmountA: "500000" },
       toggles: t,
+      cashflows,
     },
     TODAY,
   );
@@ -110,6 +113,36 @@ describe("seppChecks", () => {
     const now = check({}).A!;
     const later = check({}, { withdrawalStartYearA: 5 }).A!;
     expect(later.monthlyLimit).toBeGreaterThan(now.monthlyLimit * 1.5);
+  });
+
+  it("reads dated items for what they do to the payment", () => {
+    // From 45 the series runs to year 14.5
+    const item: Cashflow = {
+      id: "p",
+      name: "Pension",
+      kind: "income",
+      lane: "A",
+      amount: 500,
+      startYear: 0,
+    };
+    const dated = (change: Partial<Cashflow>) => {
+      const { t, lanes } = build({ sepp: true, cashflows: true }, {}, [
+        { ...item, ...change },
+      ]);
+      return seppChecks(lanes, t, { currentAge: 45, ratePct: 5 }).A!;
+    };
+    // The same $500 off every payment leaves them level, and smaller
+    expect(dated({}).breaks).toEqual([]);
+    expect(dated({}).balanceNeeded).toBeLessThan(check({}).A!.balanceNeeded);
+    // One that starts, stops or rises with prices along the way does not
+    expect(dated({ startYear: 6 }).breaks[0]).toMatch(/Cashflows/);
+    expect(dated({ endYear: 9 }).breaks[0]).toMatch(/Cashflows/);
+    expect(dated({ indexed: true }).breaks[0]).toMatch(/Cashflows/);
+    // Past 59 and a half it no longer matters
+    expect(dated({ startYear: 15 }).breaks).toEqual([]);
+    // Income that covers the withdrawal puts the first payment off, and with
+    // it the age the check is made at
+    expect(dated({ amount: 2_000, endYear: 4 }).seriesYears).toBe(10.5);
   });
 
   it("carries the plan's own series-breakers through", () => {

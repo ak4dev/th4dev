@@ -7,6 +7,7 @@ import {
   DEFAULT_TOGGLES,
   normalizeState,
 } from "../../common/helpers/state-manager";
+import type { Cashflow } from "../../common/helpers/cashflow-manager";
 import type { InputValues, TogglesState } from "../../common/types/types";
 import {
   BASIC_MODE_PLAN,
@@ -106,6 +107,7 @@ interface Overrides {
   toggles?: Partial<TogglesState>;
   sliders?: Record<string, number>;
   inputs?: Partial<InputValues>;
+  cashflows?: Cashflow[];
   setSliders?: (update: unknown) => void;
   setToggles?: (update: (prev: TogglesState) => TogglesState) => void;
 }
@@ -118,6 +120,7 @@ const render = ({
   toggles = {},
   sliders = {},
   inputs = {},
+  cashflows = [],
   setSliders = () => {},
   setToggles = () => {},
 }: Overrides = {}) => {
@@ -138,6 +141,8 @@ const render = ({
       setStockHoldings: () => {},
       budgetItems: [],
       setBudgetItems: () => {},
+      cashflows,
+      setCashflows: () => {},
       scenarios: [],
       setScenarios: () => {},
     } as never),
@@ -289,6 +294,7 @@ describe("tools are advanced-mode only", () => {
     fire: true,
     scenarios: true,
     budget: true,
+    cashflows: true,
     monteCarlo: true,
     fees: true,
   };
@@ -300,6 +306,7 @@ describe("tools are advanced-mode only", () => {
       "FIRE Calculator",
       "Scenario Snapshots",
       "Monthly Budget",
+      "Cashflows",
       "Volatility",
       "Fees Paid",
     ]) {
@@ -319,6 +326,7 @@ describe("tools are advanced-mode only", () => {
     expect(html).toContain("FIRE Calculator");
     expect(html).toContain("Scenario Snapshots");
     expect(html).toContain("Monthly Budget");
+    expect(html).toContain("Add Income");
     expect(html).toContain("Volatility A");
   });
 });
@@ -863,6 +871,50 @@ describe("Early Access", () => {
   });
 });
 
+describe("Cashflows", () => {
+  const pension: Cashflow = {
+    id: "p",
+    name: "Acme pension",
+    kind: "income",
+    lane: "A",
+    amount: 1_500,
+    startYear: 5,
+  };
+  const dated = (cashflows: Cashflow[]) =>
+    render({
+      toggles: { advanced: true, cashflows: true },
+      inputs: { currentAmountA: "600000" },
+      sliders: { monthlyWithdrawalA: 4_000, yearsOfGrowthA: 10 },
+      cashflows,
+    });
+
+  it("says what the account sells once income pays for the rest", () => {
+    const rows = infoRows(dated([pension]));
+    expect(rows["(A) Withdrawal"]).toBe(
+      "$2,500–$4,000/mo drawn nominal ($4,000/mo spendable, net of income)",
+    );
+    // Five years of $1,500 a month
+    expect(rows["(A) Cashflows"]).toBe("$90,000 in (nominal, whole plan)");
+    expect(rows["(B) Cashflows"]).toBeUndefined();
+  });
+
+  it("keeps the names out of the rows, which are the report's metrics", () => {
+    const html = dated([pension]);
+    expect(html).toContain("Acme pension");
+    expect(JSON.stringify(infoRows(html))).not.toContain("Acme");
+  });
+
+  it("says so beside an item that can never be paid", () => {
+    expect(dated([pension])).not.toContain("Never paid");
+    const late = dated([{ ...pension, startYear: 12 }]);
+    expect(late).toContain("Never paid: Investment A ends after 10 years.");
+    expect(infoRows(late)["(A) Cashflows"]).toBeUndefined();
+    expect(dated([{ ...pension, startYear: 5, endYear: 3 }])).toContain(
+      "Never paid: it ends before it starts.",
+    );
+  });
+});
+
 describe("every switch says what it does", () => {
   /**
    * A toggle's name is not its meaning. "Indexed Spending" reads as a display
@@ -888,6 +940,7 @@ describe("every switch says what it does", () => {
       "FIRE",
       "Scenarios",
       "Budget",
+      "Cashflows",
       "Dynamic Withdrawal",
       "Taxes",
       "Indexed Spending",

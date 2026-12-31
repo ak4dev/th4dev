@@ -44,7 +44,10 @@ import FirePanel from "./fire/FirePanel";
 import ScenarioPanel from "./scenarios/ScenarioPanel";
 import PdfExportButton from "./export/PdfExportButton";
 import BudgetPanel from "./budget/BudgetPanel";
+import CashflowPanel from "./cashflows/CashflowPanel";
 import type { BudgetItem } from "../common/helpers/budget-manager";
+import type { Cashflow } from "../common/helpers/cashflow-manager";
+import { datedTotals } from "../common/helpers/plan-flows";
 import type { ScenarioSnapshot } from "../common/helpers/scenario-manager";
 import {
   DEFAULT_INFLATION_RATE,
@@ -300,8 +303,27 @@ const fixedWithdrawalRange = (l: Lane): string => {
   if (l.withdrawals.length === 0) return "N/A";
   const paid = paidRange(l);
   const notes = [`${formatCurrency(l.plan.monthlyWithdrawal)}/mo spendable`];
+  if (l.plan.cashflows?.some((c) => c.kind === "income")) {
+    notes.push("net of income");
+  }
   if (l.plan.spendingKeepsPace) notes.push("indexed");
   return `${moRange(paid)} drawn nominal (${notes.join(", ")})`;
+};
+
+/** What the dated items come to, so that one entered wrong shows as a total */
+const cashflowRow = (l: Lane): PdfKeyValue[] => {
+  if (!l.plan.cashflows) return [];
+  const { income, expense } = datedTotals(l.plan);
+  const totals = [
+    ...(income > 0 ? [`${formatCurrency(income)} in`] : []),
+    ...(expense > 0 ? [`${formatCurrency(expense)} out`] : []),
+  ];
+  return [
+    {
+      label: `(${l.id}) Cashflows`,
+      value: `${totals.join(", ")} (nominal, whole plan)`,
+    },
+  ];
 };
 
 /** What early access paid, when it first could not, and what converting cost */
@@ -516,6 +538,8 @@ interface InvestmentCalculatorModernProps {
   setStockHoldings: Dispatch<SetStateAction<PortfolioHolding[]>>;
   budgetItems: BudgetItem[];
   setBudgetItems: Dispatch<SetStateAction<BudgetItem[]>>;
+  cashflows: Cashflow[];
+  setCashflows: Dispatch<SetStateAction<Cashflow[]>>;
   scenarios: ScenarioSnapshot[];
   setScenarios: Dispatch<SetStateAction<ScenarioSnapshot[]>>;
   /**
@@ -544,6 +568,8 @@ export default function InvestmentCalculatorModern({
   setStockHoldings,
   budgetItems,
   setBudgetItems,
+  cashflows,
+  setCashflows,
   scenarios,
   setScenarios,
   currentState,
@@ -595,7 +621,7 @@ export default function InvestmentCalculatorModern({
   // anyway. Mount-scoped is the correct lifetime.
   const today = useMemo(() => planAnchor(), []);
 
-  // Memoized on the three state objects rather than on the ~30 slider and
+  // Memoized on the state objects themselves rather than on the ~30 slider and
   // input values they hold: App replaces each of them immutably, so their
   // identities already stand still across an unrelated render, and a list of
   // primitives would be silently wrong the day a slider key is added.
@@ -604,8 +630,8 @@ export default function InvestmentCalculatorModern({
     B: laneB,
     rolloverApplied,
   } = useMemo(
-    () => buildLanes({ sliders, inputs, toggles }, today),
-    [sliders, inputs, toggles, today],
+    () => buildLanes({ sliders, inputs, toggles, cashflows }, today),
+    [sliders, inputs, toggles, cashflows, today],
   );
   const lanes = useMemo(
     () => (toggles.advanced ? [laneA, laneB] : [laneA]),
@@ -769,6 +795,7 @@ export default function InvestmentCalculatorModern({
                       : "N/A",
               },
               ...earlyAccessRows(l, today),
+              ...cashflowRow(l),
               ...seppRow(l, sepp[id]),
               // Printed whenever what LEAVES the portfolio differs from what
               // the user typed - a policy re-reads it from the balance, a tax
@@ -777,10 +804,13 @@ export default function InvestmentCalculatorModern({
               // screen: a $3,000 slider at a 25% rate draws $4,000 a month and
               // no row, no label and no control said so. Indexed spending is
               // the same case - the payment rises every year and the slider
-              // goes on showing the first one.
+              // goes on showing the first one. Dated income is the same case
+              // again: the slider holds what is spent, and the account sells
+              // only the part a pension does not pay for.
               ...(p.dynamicWithdrawal ||
               p.withdrawalTaxPct ||
-              p.spendingKeepsPace
+              p.spendingKeepsPace ||
+              p.cashflows
                 ? [
                     {
                       label: `(${id}) Withdrawal`,
@@ -1074,6 +1104,19 @@ export default function InvestmentCalculatorModern({
         metrics={infoItems}
         waiting={simulating || drawnChart !== chart}
       />
+
+      {/* First of the panels: what is entered here changes the chart above */}
+      {isTool(toggles, "cashflows") && (
+        <CashflowPanel
+          items={cashflows}
+          setItems={setCashflows}
+          years={{
+            A: laneA.plan.yearsOfGrowth,
+            B: laneB.plan.yearsOfGrowth,
+          }}
+          dynamic={isDynamic(toggles)}
+        />
+      )}
 
       {/* Portfolio Capital Preservation Panel */}
       {isTool(toggles, "portfolio") && (

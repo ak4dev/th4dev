@@ -48,6 +48,10 @@ const FEATURES: ReadonlyArray<{
         "draw a percentage of the balance, reset each year and held between a floor and a ceiling.",
       ],
       [
+        "Cashflows",
+        "income and expenses with dates, such as a pension, school fees or a house sale. Income pays for the withdrawal first.",
+      ],
+      [
         "Taxes",
         "one flat rate on what you draw. Your figures are what you spend; the plan sells enough to cover both.",
       ],

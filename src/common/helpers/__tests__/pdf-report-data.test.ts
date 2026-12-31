@@ -17,6 +17,7 @@ import {
   planAssumptions,
   type AssumptionLane,
 } from "../pdf-report-data";
+import { laneCashflows, type Cashflow } from "../cashflow-manager";
 import { DEFAULT_SLIDERS, DEFAULT_TOGGLES } from "../state-manager";
 import type { PlanInputs, TogglesState } from "../../types/types";
 
@@ -76,6 +77,53 @@ describe("planAssumptions", () => {
     expect(r["Roth Contributions (B)"]).toBe("$20,000");
     expect(r["Yearly Conversion (B)"]).toBe("$9,600, drawn after five years");
     expect(rows({ advanced: true })["Early Draw (A)"]).toBeUndefined();
+  });
+
+  it("lists dated items by number, amount and year, never by name", () => {
+    // Built the way the page builds one, so a name has every chance to leak
+    const items: Cashflow[] = [
+      {
+        id: "1",
+        name: "Acme pension",
+        kind: "income",
+        lane: "A",
+        amount: 1_500,
+        startYear: 7,
+      },
+      {
+        id: "2",
+        name: "Mum's house",
+        kind: "income",
+        lane: "A",
+        amount: 240_000,
+        startYear: 12.5,
+        once: true,
+        indexed: true,
+      },
+      {
+        id: "3",
+        name: "Elm School",
+        kind: "expense",
+        lane: "A",
+        amount: 900,
+        startYear: 2,
+        endYear: 8,
+        indexed: true,
+      },
+    ];
+    const r = rows({ advanced: true, cashflows: true }, [
+      lane("A", { cashflows: laneCashflows(items, "A", 30) }),
+    ]);
+    expect(r["Income 1 (A)"]).toBe(
+      "$1,500/mo from year 7, in the dollars of the day",
+    );
+    expect(r["Income 2 (A)"]).toBe(
+      "$240,000 once, in year 12.5, rising with inflation",
+    );
+    expect(r["Expense 1 (A)"]).toBe(
+      "$900/mo from year 2 to year 8, rising with inflation",
+    );
+    expect(JSON.stringify(r)).not.toMatch(/Acme|Mum|Elm/);
   });
 
   it("never prints the age a SEPP was checked for", () => {

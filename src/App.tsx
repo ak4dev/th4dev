@@ -112,6 +112,7 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
   const [stockApiUrl, setStockApiUrl] = useState(initial.stock.apiUrl);
   const [stockHoldings, setStockHoldings] = useState(initial.stock.holdings);
   const [budgetItems, setBudgetItems] = useState(initial.budgetItems);
+  const [cashflows, setCashflows] = useState(initial.cashflows);
   const [scenarios, setScenarios] = useState(initial.scenarios);
   // An explicit ?p=/subdomain page wins over the remembered page
   const [activePage, setActivePage] = useState(
@@ -169,8 +170,9 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
       toggles,
       stock: { holdings: stockHoldings },
       budgetItems,
+      cashflows,
     }),
-    [theme, sliders, inputs, toggles, stockHoldings, budgetItems],
+    [theme, sliders, inputs, toggles, stockHoldings, budgetItems, cashflows],
   );
 
   /** The whole session: the plan, plus the configuration around it */
@@ -199,6 +201,7 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
     setStockApiUrl(state.stock.apiUrl);
     setStockHoldings(state.stock.holdings);
     setBudgetItems(state.budgetItems);
+    setCashflows(state.cashflows);
     setScenarios(state.scenarios);
     setActivePage(state.activePage);
   }, []);
@@ -327,6 +330,8 @@ export default function App({ explicitPage, defaultPage }: AppProps) {
           setStockHoldings={setStockHoldings}
           budgetItems={budgetItems}
           setBudgetItems={setBudgetItems}
+          cashflows={cashflows}
+          setCashflows={setCashflows}
           scenarios={scenarios}
           setScenarios={setScenarios}
           currentState={planState}

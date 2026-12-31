@@ -354,7 +354,7 @@ export default function FirePanel({
       <HelperText css={{ marginTop: "12px" }}>
         Savings follow the plan above: each investment at its own return after
         fees, with contributions that stay level and stop when the plan says.
-        Its withdrawals are left out.
+        Its withdrawals and cashflows are left out.
       </HelperText>
     </PanelContainer>
   );

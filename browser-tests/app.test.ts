@@ -98,6 +98,7 @@ const TOOLS = [
   "FIRE",
   "Scenarios",
   "Budget",
+  "Cashflows",
   "Taxes",
   "Indexed Spending",
   "SEPP Limit",
@@ -133,6 +134,17 @@ const planFile = (apiUrl?: string) => ({
       },
       budgetItems: [
         { id: "a", name: "Rent", amount: 1200, category: "Housing" },
+      ],
+      cashflows: [
+        {
+          id: "b",
+          name: "Pension",
+          kind: "income",
+          lane: "A",
+          amount: 700,
+          startYear: 15,
+          indexed: true,
+        },
       ],
     }),
   ),
@@ -278,6 +290,41 @@ describe("entering amounts", () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await turnOn(page, "FIRE");
     expect(await box(page, "Annual Expenses").inputValue()).toBe("60000");
+  });
+});
+
+describe("dated income and expenses", () => {
+  it("are typed in, change the plan, and can be taken out again", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Cashflows");
+    await enter(page, "Investment A Current Amount", "900000");
+    await enter(page, "Investment A Monthly Withdrawal", "4000");
+    await page.getByRole("button", { name: "Add Income" }).click();
+    // The new item's name is selected, so typing replaces it
+    await page.keyboard.type("Pension");
+    await enter(page, "Pension amount", "1500");
+    await enter(page, "Pension from year", "7");
+    const item = page.getByRole("group", { name: "Pension" });
+    await item.getByRole("switch", { name: "Rises with inflation:" }).click();
+    const drawn = row(page, "(A) Withdrawal");
+    expect(await drawn.textContent()).toContain("$2,500–$4,000/mo");
+
+    // An end is a date until the box is cleared again
+    await enter(page, "Pension to year", "5");
+    await item.getByText("it ends before it starts").waitFor();
+    await enter(page, "Pension to year", "");
+    await page.keyboard.press("Tab");
+    expect(await box(page, "Pension to year").inputValue()).toBe("");
+    expect(await drawn.textContent()).toContain("$2,500–$4,000/mo");
+
+    await box(page, "Pension paid").selectOption("once");
+    expect(await box(page, "Pension to year").count()).toBe(0);
+    expect(await row(page, "(A) Cashflows").textContent()).toContain(
+      "$1,500 in",
+    );
+    await item.getByRole("button", { name: "Remove Pension" }).click();
+    expect(await row(page, "(A) Cashflows").count()).toBe(0);
   });
 });
 

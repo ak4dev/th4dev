@@ -19,9 +19,9 @@ import type { TH4State } from "../types/types";
 /**
  * The state the session holds after loading a saved scenario.
  *
- * A snapshot carries the PLAN - theme, sliders, inputs, toggles, holdings and
- * the budget - and deliberately nothing else, so three things are carried
- * ACROSS the load rather than taken from the snapshot:
+ * A snapshot carries the PLAN - theme, sliders, inputs, toggles, holdings, the
+ * budget and the cashflows - and deliberately nothing else, so three things are
+ * carried ACROSS the load rather than taken from the snapshot:
  *
  * - `scenarios`: the list the snapshot was loaded FROM. normalizeState would
  *   answer with an empty one, and applying that would delete every scenario

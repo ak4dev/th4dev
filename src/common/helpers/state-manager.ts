@@ -16,6 +16,7 @@ import type {
 } from "../types/types";
 import { RETURN_MODELS } from "../types/types";
 import type { BudgetItem } from "./budget-manager";
+import { cleanCashflow, isValidCashflow } from "./cashflow-manager";
 import type { ScenarioSnapshot } from "./scenario-manager";
 import type { PortfolioHolding } from "../types/portfolio-types";
 import { normalizeStockSymbol, usablePrice } from "./stock-client";
@@ -86,7 +87,7 @@ export type NormalizedState = Omit<
  */
 export type PlanSnapshot = Pick<
   NormalizedState,
-  "theme" | "sliders" | "inputs" | "toggles" | "budgetItems"
+  "theme" | "sliders" | "inputs" | "toggles" | "budgetItems" | "cashflows"
 > & { stock: { holdings: PortfolioHolding[] } };
 
 /**
@@ -110,6 +111,7 @@ export const DEFAULT_TOGGLES: TogglesState = {
   fire: false,
   scenarios: false,
   budget: false,
+  cashflows: false,
   dynamicWithdrawal: false,
   taxes: false,
   spendingKeepsPace: false,
@@ -180,6 +182,7 @@ export const DEFAULT_STATE: NormalizedState = {
     holdings: [],
   },
   budgetItems: [],
+  cashflows: [],
   scenarios: [],
   activePage: "f",
 };
@@ -319,6 +322,8 @@ export function isValidTH4State(value: unknown): value is TH4State {
   }
 
   if (v["budgetItems"] !== undefined && !Array.isArray(v["budgetItems"]))
+    return false;
+  if (v["cashflows"] !== undefined && !Array.isArray(v["cashflows"]))
     return false;
   if (v["scenarios"] !== undefined && !Array.isArray(v["scenarios"]))
     return false;
@@ -537,7 +542,7 @@ function normalizeHoldings(stock: RawStock): PortfolioHolding[] {
  * and every plain export went on repeating it.
  */
 function normalizeSnapshot(raw: TH4State): PlanSnapshot {
-  const { theme, sliders, inputs, toggles, stock, budgetItems } =
+  const { theme, sliders, inputs, toggles, stock, budgetItems, cashflows } =
     normalizeState(raw);
   return {
     theme,
@@ -546,6 +551,7 @@ function normalizeSnapshot(raw: TH4State): PlanSnapshot {
     toggles,
     stock: { holdings: stock.holdings },
     budgetItems,
+    cashflows,
   };
 }
 
@@ -604,6 +610,7 @@ export function normalizeState(raw: TH4State): NormalizedState {
     budgetItems: (raw.budgetItems ?? [])
       .filter(isValidBudgetItem)
       .map((item) => (item.amount >= 0 ? item : { ...item, amount: 0 })),
+    cashflows: (raw.cashflows ?? []).filter(isValidCashflow).map(cleanCashflow),
     scenarios: (raw.scenarios ?? [])
       .filter(isValidScenario)
       .map((s) => ({ ...s, state: normalizeSnapshot(s.state) })),

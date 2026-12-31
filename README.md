@@ -44,6 +44,14 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   (`src/common/helpers/early-access.ts`, which lists what it leaves out).
   Running short of _reachable_ money is reported apart from running out: the
   account can be full and the money still waiting.
+- **Cashflows** — income and expenses with dates: a pension, Social Security,
+  school fees, the sale of a house. Income pays for that month's expenses, then
+  for the withdrawal, and what is left over goes into the account, so the
+  account sells only what income does not cover, and only that part is grossed up
+  for tax. The plan line and every Monte Carlo path step the same monthly figures
+  (`src/common/helpers/plan-flows.ts`). An item can rise with inflation or stay
+  the same dollars, and one that falls outside its investment's years says on
+  screen that it is never paid. The PDF lists amounts and years, never the names.
 - **What the line leaves out** — an Advanced-mode plan that takes money out says
   so above the chart: that the line assumes the same return every year while
   Monte Carlo is off, and what a flat withdrawal will buy by the end while

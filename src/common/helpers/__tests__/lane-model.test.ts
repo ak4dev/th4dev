@@ -9,6 +9,7 @@ import {
   targetSolvesWithdrawal,
   type LaneContext,
 } from "../lane-model";
+import type { Cashflow } from "../cashflow-manager";
 import { toMcParams } from "../lane-monte-carlo";
 import { runRolloverSimulation } from "../monte-carlo";
 import { noWithdrawalBalance } from "../solve-for-target";
@@ -1026,5 +1027,73 @@ describe("early access", () => {
     expect(early({ rothBasisA: 900_000 }).plan.earlyAccess?.rothBasis).toBe(
       100_000,
     );
+  });
+});
+
+describe("dated income and expenses", () => {
+  const pension: Cashflow = {
+    id: "p",
+    name: "Pension",
+    kind: "income",
+    lane: "A",
+    amount: 3_000,
+    startYear: 0,
+    endYear: 5,
+  };
+  const dated = (
+    toggles: Partial<TogglesState> = {},
+    cashflows: Cashflow[] = [pension],
+  ) =>
+    buildLane(
+      "A",
+      {
+        ...context({
+          inputs: { currentAmountA: "400000" },
+          sliders: {
+            projectedGainA: 6,
+            yearsOfGrowthA: 20,
+            monthlyWithdrawalA: 3_000,
+          },
+          toggles: { advanced: true, cashflows: true, ...toggles },
+        }),
+        cashflows,
+      },
+      TODAY,
+    );
+
+  it("reach the plan only while the tool is on, and only their own lane", () => {
+    expect(dated().plan.cashflows).toHaveLength(1);
+    expect(dated({ cashflows: false }).plan.cashflows).toBeUndefined();
+    expect(dated({ advanced: false }).plan.cashflows).toBeUndefined();
+    expect(
+      dated({}, [{ ...pension, lane: "B" }]).plan.cashflows,
+    ).toBeUndefined();
+  });
+
+  it("measures the opening draw in the month it is first asked for", () => {
+    // The pension covers the withdrawal for five years, so the first one is
+    // taken from what the account has grown to by then, not from $400,000
+    const lane = dated();
+    expect(lane.firstDrawMonth).toBe(60);
+    expect(lane.balanceAtStart).toBe(lane.monthlyMatrix[59].nominal);
+    expect(lane.balanceAtStart).toBeGreaterThan(530_000);
+    // With nothing dated it is the month withdrawals begin, as it always was
+    const plain = dated({ cashflows: false });
+    expect(plain.firstDrawMonth).toBe(0);
+    expect(plain.balanceAtStart).toBe(400_000);
+  });
+
+  it("count as taking money out when an expense is all there is", () => {
+    const fees: Cashflow = { ...pension, kind: "expense", startYear: 2 };
+    const lane = buildLane(
+      "A",
+      {
+        ...context({ toggles: { advanced: true, cashflows: true } }),
+        cashflows: [fees],
+      },
+      TODAY,
+    );
+    expect(lane.withdrawals).toEqual([]);
+    expect(lane.draws).toBe(true);
   });
 });

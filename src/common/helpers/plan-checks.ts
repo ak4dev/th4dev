@@ -11,16 +11,37 @@
 
 import { addMonths } from "date-fns/addMonths";
 import { formatCurrency } from "./format";
+import { planFlows } from "./plan-flows";
 import { guardrailIndex, toMonths } from "./plan-time";
 import { checkSepp, type SeppCheck } from "./sepp";
 import { isTool, type Lane } from "./lane-model";
+import { MONTHS_PER_YEAR } from "../constants/app-constants";
 import type { LaneId } from "../constants/app-constants";
-import type { TogglesState } from "../types/types";
+import type { PlanInputs, TogglesState } from "../types/types";
 
 /* ---------- SEPP ---------- */
 
 /** The SEPP verdict for each lane that needs one */
 export type SeppChecks = Partial<Record<LaneId, SeppCheck>>;
+
+/**
+ * Years from today at which dated items change what the account pays out,
+ * measured against the same plan without them. A flat pension that runs the
+ * whole time changes nothing along the way; one that starts, stops or rises
+ * with prices does.
+ */
+function cashflowYears(plan: PlanInputs): number[] {
+  if (!plan.cashflows) return [];
+  const { withdrawal, expense } = planFlows(plan);
+  const without = planFlows({ ...plan, cashflows: undefined }).withdrawal;
+  const dated = withdrawal.map((w, i) => w + expense[i] - without[i]);
+  return dated.flatMap((amount, month) =>
+    // Under a cent is arithmetic, not a change
+    month > 0 && Math.abs(amount - dated[month - 1]) > 0.005
+      ? [month / MONTHS_PER_YEAR]
+      : [],
+  );
+}
 
 /**
  * Runs the SEPP check on every lane on screen.
@@ -45,7 +66,8 @@ export function seppChecks(
         {
           balance: lane.balanceAtStart,
           monthlyDraw: lane.withdrawals[0] ?? 0,
-          startYear: plan.withdrawalStartYear,
+          // When the first payment is taken, which income can put off
+          startYear: lane.firstDrawMonth / MONTHS_PER_YEAR,
           dynamic: plan.dynamicWithdrawal !== undefined,
           indexed: plan.spendingKeepsPace === true && plan.inflationPct > 0,
           contributionsEndYear:
@@ -53,6 +75,7 @@ export function seppChecks(
               ? (plan.contributionStopYear ?? plan.yearsOfGrowth)
               : 0,
           rolloverYear,
+          cashflowYears: cashflowYears(plan),
         },
         currentAge,
         ratePct,
@@ -106,7 +129,7 @@ export function planCaveats(
       const worth =
         plan.monthlyWithdrawal / guardrailIndex(plan.inflationPct, lastMonth);
       caveats.push(
-        `Investment ${id} pays you the same ${formatCurrency(plan.monthlyWithdrawal)} a month throughout. At ${plan.inflationPct}% inflation, by ${addMonths(today, lastMonth).getFullYear()} that buys what ${formatCurrency(worth)} buys today. ${
+        `Investment ${id}'s withdrawal stays at ${formatCurrency(plan.monthlyWithdrawal)} a month throughout. At ${plan.inflationPct}% inflation, by ${addMonths(today, lastMonth).getFullYear()} that buys what ${formatCurrency(worth)} buys today. ${
           sepp[id]
             ? "A SEPP payment has to stay level, so the gap needs covering from somewhere else."
             : "Turn on Indexed Spending to raise it with prices."

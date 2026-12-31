@@ -2,14 +2,16 @@
  * Plan Time
  *
  * The conversions every engine steps by: years into whole
- * months, months into what prices have done, and one
- * month into what a balance left alone does.
+ * months, months into what prices have done, one month
+ * into what a balance left alone does, and money to spend
+ * into what has to be sold for it.
  * They sit below the engines so that a rule both engines
- * share (see early-access.ts) can use them without
- * importing either one.
+ * share (see early-access.ts, plan-flows.ts) can use them
+ * without importing either one.
  * ================================================== */
 
 import {
+  MAX_WITHDRAWAL_TAX,
   MONTHS_PER_YEAR,
   PERCENTAGE_DIVISOR,
 } from "../constants/app-constants";
@@ -51,4 +53,27 @@ export function guardrailIndex(
     1 + inflationPct / PERCENTAGE_DIVISOR,
     monthsElapsed / MONTHS_PER_YEAR,
   );
+}
+
+/**
+ * What the portfolio must give up so that `spendable` dollars reach the user:
+ * spendable / (1 - t). At a zero rate it is the spendable figure itself, by an
+ * early return rather than by arithmetic, so a plan with no tax is untouched
+ * to the last bit and every figure recorded before tax existed still holds.
+ *
+ * The rate is clamped here as well as in SLIDER_LIMITS because a plan can be
+ * built by spreading or by hand (a test, a hand-edited
+ * import) and never pass through the state gate. 1 / (1 - t) has a pole at
+ * 100%: unclamped, one bad import turns the whole balance into NaN and the
+ * screen into "$NaN", which is the failure buildLane's own parsing comment
+ * already records fighting.
+ *
+ * @param spendable - The money the user gets to spend, in that month's dollars
+ * @param taxPct    - Effective tax on the withdrawal, as a percentage
+ * @returns The amount actually drawn from the portfolio
+ */
+export function grossWithdrawal(spendable: number, taxPct = 0): number {
+  if (!taxPct) return spendable;
+  const rate = Math.min(Math.max(taxPct, 0), MAX_WITHDRAWAL_TAX);
+  return spendable / (1 - rate / PERCENTAGE_DIVISOR);
 }

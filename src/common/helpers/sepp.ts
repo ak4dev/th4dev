@@ -105,6 +105,8 @@ export interface SeppAccount {
   contributionsEndYear: number;
   /** Year a rollover moves money out of or into this account, if one does */
   rolloverYear?: number;
+  /** Years from today at which dated cashflows change what it pays out */
+  cashflowYears?: readonly number[];
 }
 
 export interface SeppCheck {
@@ -169,6 +171,9 @@ export function checkSepp(
     account.rolloverYear < seriesEnd
   ) {
     breaks.push("Rollover moves money before the payments may stop.");
+  }
+  if (account.cashflowYears?.some((y) => y > startYear && y < seriesEnd)) {
+    breaks.push("Cashflows change the payment along the way.");
   }
 
   return {

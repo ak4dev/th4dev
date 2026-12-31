@@ -13,6 +13,7 @@
 import type {
   DynamicWithdrawal,
   FeatureToggles,
+  PlanCashflow,
   PlanInputs,
   SliderValues,
   TogglesState,
@@ -133,6 +134,30 @@ const effectiveRateLabel = (annualPct: number): string => {
   return Math.abs(effective - annualPct) < 0.005
     ? `${annualPct}%`
     : `${annualPct}% nominal (${effective.toFixed(2)}% effective)`;
+};
+
+/**
+ * The dated items a lane ran with, by amount and by year.
+ *
+ * Numbered, never named. The names are the user's own words - an employer, a
+ * relative, a school - and this report is made to be shared, while the amounts
+ * and the years are what its figures cannot be reproduced without.
+ */
+const cashflowAssumptions = (
+  lane: LaneId,
+  cashflows: readonly PlanCashflow[] = [],
+): PdfKeyValue[] => {
+  const seen = { income: 0, expense: 0 };
+  return cashflows.map((c) => {
+    const amount = formatCurrency(c.amount);
+    const when = c.once
+      ? `${amount} once, in year ${c.startYear}`
+      : `${amount}/mo from year ${c.startYear}${c.endYear === undefined ? "" : ` to year ${c.endYear}`}`;
+    return {
+      label: `${c.kind === "income" ? "Income" : "Expense"} ${++seen[c.kind]} (${lane})`,
+      value: `${when}, ${c.indexed ? "rising with inflation" : "in the dollars of the day"}`,
+    };
+  });
 };
 
 /** Whether money actually leaves this plan, by either withdrawal mechanism */
@@ -289,6 +314,7 @@ export function planAssumptions(
             },
           ]
         : []),
+      ...cashflowAssumptions(id, p.cashflows),
       ...(on("fees")
         ? [{ label: `Annual Fee (${id})`, value: `${p.annualFeePct ?? 0}%` }]
         : []),

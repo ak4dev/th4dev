@@ -38,6 +38,9 @@ import {
   Separator,
   EmptyMessage,
   IconButton,
+  Select,
+  ItemList,
+  DeleteButton,
   SliderRoot,
   SliderTrack,
   SliderRange,
@@ -115,31 +118,10 @@ const AmountInput = styled(Input, {
   textAlign: "right",
 });
 
-const Select = styled("select", {
-  backgroundColor: "$background",
-  border: "1px solid $comment",
-  borderRadius: "6px",
-  padding: "8px 10px",
-  fontSize: "0.82rem",
-  color: "$foreground",
-  outline: "none",
-  flex: "1 1 110px",
-  minWidth: "100px",
-  cursor: "pointer",
-  "&:focus": { borderColor: "$cyan" },
-});
-
 /** Below this neither an item nor a category fits its parts on one line */
 const NARROW = "@media(max-width:480px)";
 
 /* --- Item list --- */
-
-const ItemList = styled("div", {
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  marginBottom: "16px",
-});
 
 const ItemRow = styled("div", {
   display: "flex",
@@ -194,17 +176,6 @@ const EditButton = styled(IconButton, {
   // focus ring itself.
   "&:hover, &:focus-visible": {
     color: "$cyanInk",
-    backgroundColor: "$currentLine",
-  },
-});
-
-const DeleteButton = styled(IconButton, {
-  fontSize: "0.75rem",
-  padding: "2px 6px",
-  borderRadius: "4px",
-  transition: "color 0.15s, background-color 0.15s",
-  "&:hover, &:focus-visible": {
-    color: "$redInk",
     backgroundColor: "$currentLine",
   },
 });

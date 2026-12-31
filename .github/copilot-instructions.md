@@ -9,6 +9,7 @@ fi is a React + TypeScript investment calculator with:
 - FIRE (Financial Independence, Retire Early) calculator
 - Fee & expense ratio tracking
 - Budget builder with category breakdown
+- Dated income and expenses (cashflows)
 - Scenario snapshot save/load/compare
 - PDF report export
 - Portfolio capital preservation analysis
@@ -59,7 +60,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 ### Toggle System
 
 - Core toggles (Advanced, Inflated) always visible
-- Tool toggles (Rollover, Fees, Portfolio, Monte Carlo, FIRE, Scenarios, Budget, Dynamic Withdrawal, Taxes, Indexed Spending, SEPP Limit, Early Access) visible only in Advanced mode
+- Tool toggles (Rollover, Fees, Portfolio, Monte Carlo, FIRE, Scenarios, Budget, Cashflows, Dynamic Withdrawal, Taxes, Indexed Spending, SEPP Limit, Early Access) visible only in Advanced mode
 - `TogglesState` is defined ONCE, in `src/common/types/types.ts` (`TH4State.toggles` is a `TogglesState`) — never redeclare it locally
 
 ### State Management
@@ -72,13 +73,14 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 
 - `InvestmentCalculatorProps` (`src/common/types/types.ts`) is a plain input object with no setter callbacks; callers construct an `InvestmentCalculator`, call `calculateGrowth()`, and read results from its getters (`getGrowthMatrix()`, `getWithdrawalSchedule()`, `getCumulativeFees()`, ...)
 - `dynamicWithdrawal?: DynamicWithdrawal` (rate % of balance with floor/ceiling) replaces `monthlyWithdrawal` when present; the hub passes it only when `toggles.advanced && toggles.dynamicWithdrawal`, and Monte Carlo applies the same policy per simulated path
+- `cashflows?: PlanCashflow[]` (dated income and expenses) is set against the fixed withdrawal by `planFlows` in `plan-flows.ts`, once per plan; both engines step the result — change the order money is used in there, never in one engine
 - `earlyAccess?: EarlyAccess` (draws before `withdrawalStartYear`) is stepped by ONE ledger, `EarlyAccessLedger` in `early-access.ts`, which both engines call — change the rules there, never in one engine
 
 ### Privacy
 
 - **User privacy is held above all else.** No data of any kind may be stored or persisted without explicit opt-in via the localStorage consent toggle.
-- CRUD helper functions (budget-manager, scenario-manager) must be **pure** — they compute and return new arrays without localStorage side effects.
-- The PDF is made to be shared: never export the user's age, or a figure it can be worked back from (see `SeppPanel.tsx`).
+- CRUD helper functions (budget-manager, cashflow-manager, scenario-manager) must be **pure** — they compute and return new arrays without localStorage side effects.
+- The PDF is made to be shared: never export the user's age, or a figure it can be worked back from (see `SeppPanel.tsx`), or the names the user gave their cashflows.
 - All persistence flows through the single consent-gated `useEffect` in `App.tsx`.
 - Whenever consent is absent (at boot and on revoke), all localStorage keys (including legacy standalone keys) are purged.
 

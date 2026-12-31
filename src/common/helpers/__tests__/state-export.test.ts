@@ -60,6 +60,7 @@ const fullState: NormalizedState = {
     fire: true,
     scenarios: true,
     budget: true,
+    cashflows: true,
     // Key order matters here and only here: the round trip compares BYTES, and
     // normalizeState emits toggles in DEFAULT_TOGGLES order
     dynamicWithdrawal: true,
@@ -81,6 +82,36 @@ const fullState: NormalizedState = {
     { id: "b1", name: "Rent", amount: 1500, category: "Housing" },
     { id: "b2", name: "Groceries", amount: 400, category: "Food" },
   ],
+  cashflows: [
+    {
+      id: "c1",
+      name: "Pension",
+      kind: "income",
+      lane: "A",
+      amount: 1500,
+      startYear: 12,
+    },
+    {
+      id: "c2",
+      name: "School fees",
+      kind: "expense",
+      lane: "B",
+      amount: 900,
+      startYear: 2.5,
+      endYear: 6.5,
+      indexed: true,
+    },
+    {
+      id: "c3",
+      name: "New roof",
+      kind: "expense",
+      lane: "A",
+      amount: 24_000,
+      startYear: 8,
+      once: true,
+      indexed: true,
+    },
+  ],
   scenarios: [
     {
       id: "s1",
@@ -95,6 +126,7 @@ const fullState: NormalizedState = {
         toggles: { ...DEFAULT_TOGGLES, showInflation: true },
         stock: { holdings: [] },
         budgetItems: [],
+        cashflows: [],
       },
     },
   ],

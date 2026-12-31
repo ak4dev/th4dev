@@ -155,6 +155,52 @@ export const PanelButton = styled("button", {
   defaultVariants: { color: "cyan", size: "md" },
 });
 
+/* ---------- Item lists ---------- */
+
+/** The rows of a list the user builds: the budget, the cashflows */
+export const ItemList = styled("div", {
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+  marginBottom: "16px",
+});
+
+export const Select = styled("select", {
+  backgroundColor: "$background",
+  border: "1px solid $comment",
+  borderRadius: "6px",
+  padding: "8px 10px",
+  fontSize: "0.82rem",
+  color: "$foreground",
+  outline: "none",
+  flex: "1 1 110px",
+  minWidth: "100px",
+  cursor: "pointer",
+  "&:focus": { borderColor: "$cyan" },
+});
+
+export const IconButton = styled("button", {
+  all: "unset",
+  cursor: "pointer",
+  display: "flex",
+  alignItems: "center",
+  color: "$label",
+  borderRadius: 2,
+  "&:hover": { color: "$redInk" },
+  ...focusRing,
+});
+
+export const DeleteButton = styled(IconButton, {
+  fontSize: "0.75rem",
+  padding: "2px 6px",
+  borderRadius: "4px",
+  transition: "color 0.15s, background-color 0.15s",
+  "&:hover, &:focus-visible": {
+    color: "$redInk",
+    backgroundColor: "$currentLine",
+  },
+});
+
 /* ---------- Range slider ---------- */
 
 /*
@@ -367,17 +413,6 @@ export const SecondaryButton = styled("button", {
   fontSize: "0.875rem",
   whiteSpace: "nowrap",
   "&:hover": { opacity: 0.85 },
-  ...focusRing,
-});
-
-export const IconButton = styled("button", {
-  all: "unset",
-  cursor: "pointer",
-  display: "flex",
-  alignItems: "center",
-  color: "$label",
-  borderRadius: 2,
-  "&:hover": { color: "$redInk" },
   ...focusRing,
 });
 

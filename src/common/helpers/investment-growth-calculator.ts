@@ -13,13 +13,13 @@ import {
   MONTHS_PER_YEAR,
   PERCENTAGE_DIVISOR,
   MAX_PROJECTED_GAIN,
-  MAX_WITHDRAWAL_TAX,
   MAX_YEARS_OF_GROWTH,
 } from "../constants/app-constants";
 import { EarlyAccessLedger } from "./early-access";
-import { guardrailIndex, toMonths } from "./plan-time";
+import { planFlows, type FlowPlan, type PlanFlows } from "./plan-flows";
+import { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
 
-export { guardrailIndex, toMonths } from "./plan-time";
+export { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
 
 /**
  * The plan's clock: today at local midnight.
@@ -36,29 +36,6 @@ export { guardrailIndex, toMonths } from "./plan-time";
  * time-of-day component.
  */
 export const planAnchor = (): Date => startOfDay(new Date());
-
-/**
- * What the portfolio must give up so that `spendable` dollars reach the user:
- * spendable / (1 - t). At a zero rate it is the spendable figure itself, by an
- * early return rather than by arithmetic, so a plan with no tax is untouched
- * to the last bit and every figure recorded before tax existed still holds.
- *
- * The rate is clamped here as well as in SLIDER_LIMITS because a plan can be
- * built by spreading (solveForTarget) or by hand (a test, a hand-edited
- * import) and never pass through the state gate. 1 / (1 - t) has a pole at
- * 100%: unclamped, one bad import turns the whole balance into NaN and the
- * screen into "$NaN", which is the failure buildLane's own parsing comment
- * already records fighting.
- *
- * @param spendable - The money the user gets to spend, in that month's dollars
- * @param taxPct    - Effective tax on the withdrawal, as a percentage
- * @returns The amount actually drawn from the portfolio
- */
-export function grossWithdrawal(spendable: number, taxPct = 0): number {
-  if (!taxPct) return spendable;
-  const rate = Math.min(Math.max(taxPct, 0), MAX_WITHDRAWAL_TAX);
-  return spendable / (1 - rate / PERCENTAGE_DIVISOR);
-}
 
 /**
  * Monthly amount for one dynamic-withdrawal year: ratePct% of the balance,
@@ -78,19 +55,54 @@ export function grossWithdrawal(spendable: number, taxPct = 0): number {
  * ("Withdrawal Rate (A): 4% of balance"). Grossing both guardrails by the same
  * factor is also what preserves the floor-beats-ceiling tie-break below, which
  * a one-sided gross-up would invert.
+ *
+ * `income` is what else there is to live on that month. It counts towards both
+ * guardrails, so a pension takes over the part of the floor it covers and
+ * brings the ceiling closer; the rate leg is the account's own and ignores it.
  */
 export function dynamicMonthlyWithdrawal(
   balance: number,
   { ratePct, floor, ceiling }: DynamicWithdrawal,
   index = 1,
   taxPct = 0,
+  income = 0,
 ): number {
   const monthly = (balance * ratePct) / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
-  const indexedFloor = grossWithdrawal(floor * index, taxPct);
-  const indexedCeiling = grossWithdrawal(ceiling * index, taxPct);
+  const drawn = (guardrail: number) =>
+    grossWithdrawal(Math.max(0, guardrail * index - income), taxPct);
+  const indexedFloor = drawn(floor);
+  const indexedCeiling = drawn(ceiling);
   return Math.min(
     Math.max(monthly, indexedFloor),
     Math.max(indexedCeiling, indexedFloor),
+  );
+}
+
+/**
+ * What a share-of-balance rule takes out of the account in `month`, the one
+ * place both engines ask. It is read afresh in the first month of withdrawals
+ * and every 12 months after, and stands in between.
+ *
+ * @param balance - What the account holds before the month's withdrawal
+ * @param inForce - What this returned for the month before
+ */
+export function ruleWithdrawal(
+  rule: DynamicWithdrawal,
+  plan: FlowPlan,
+  flows: PlanFlows,
+  month: number,
+  balance: number,
+  inForce: number,
+): number {
+  const sinceStart = month - toMonths(plan.withdrawalStartYear);
+  if (sinceStart < 0) return 0;
+  if (sinceStart % MONTHS_PER_YEAR !== 0) return inForce;
+  return dynamicMonthlyWithdrawal(
+    balance,
+    rule,
+    guardrailIndex(plan.inflationPct, month),
+    plan.withdrawalTaxPct,
+    flows.income[month],
   );
 }
 
@@ -124,15 +136,17 @@ export class InvestmentCalculator {
   private readonly growthMatrix: LineGraphEntry[] = [];
   private readonly monthlyMatrix: LineGraphEntry[] = [];
   private readonly withdrawalSchedule: number[] = [];
+  private readonly expenseSchedule: number[] = [];
   private readonly earlyDrawSchedule: number[] = [];
   private readonly outflowSchedule: number[] = [];
   private earlyAccess: EarlyAccessLedger | undefined;
   private earlyShortAtMonth: number | undefined;
+  private firstDrawMonth: number | undefined;
   private conversionTax = 0;
   private cumulativeFees = 0;
   /** Absolute months elapsed since today while simulating */
   private monthsElapsed = 0;
-  /** Monthly amount in force for the current dynamic-withdrawal year */
+  /** Monthly amount in force for the current year of a share-of-balance rule */
   private dynamicMonthly = 0;
   private nominal = 0;
   /**
@@ -180,12 +194,14 @@ export class InvestmentCalculator {
     this.growthMatrix.length = 0;
     this.monthlyMatrix.length = 0;
     this.withdrawalSchedule.length = 0;
+    this.expenseSchedule.length = 0;
     this.earlyDrawSchedule.length = 0;
     this.outflowSchedule.length = 0;
     this.earlyAccess = this.props.earlyAccess
       ? new EarlyAccessLedger(this.props)
       : undefined;
     this.earlyShortAtMonth = undefined;
+    this.firstDrawMonth = undefined;
     this.conversionTax = 0;
     this.cumulativeFees = 0;
     this.monthsElapsed = 0;
@@ -199,12 +215,13 @@ export class InvestmentCalculator {
     const monthlyGrowthRate =
       this.props.projectedGain / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
     const totalMonths = toMonths(this.props.yearsOfGrowth);
+    const flows = planFlows(this.props);
 
     // Year-long chunks rolling from today (months 0-11, 12-23, ...); a
     // trailing partial year is simply a shorter final chunk
     for (let start = 0; start < totalMonths; start += MONTHS_PER_YEAR) {
       const months = Math.min(MONTHS_PER_YEAR, totalMonths - start);
-      this.simulateChunk(months, monthlyGrowthRate);
+      this.simulateChunk(months, monthlyGrowthRate, flows);
       this.growthMatrix.push(this.checkpoint(start + months));
     }
 
@@ -243,13 +260,34 @@ export class InvestmentCalculator {
    * Returns the withdrawal actually applied in each simulated month (0 where
    * none was taken). Only meaningful after calculateGrowth() has been called.
    *
-   * Early draws are not in it (see getEarlyDrawSchedule). They come first and
-   * under different rules, and everything read off the first entry here - the
-   * opening draw rate, the SEPP check, "Growth covers draw from" - is about
-   * the ordinary withdrawal.
+   * Early draws are not in it (see getEarlyDrawSchedule), nor what a dated
+   * expense took (see getExpenseSchedule). They come at other times and under
+   * other rules, and everything read off the first entry here - the opening
+   * draw rate, the SEPP check, "Growth covers draw from" - is about the
+   * ordinary withdrawal.
    */
   public getWithdrawalSchedule(): number[] {
     return this.withdrawalSchedule;
+  }
+
+  /**
+   * Months from today at which the plan first asked for an ordinary
+   * withdrawal, or undefined when it never did. Dated income can put it off
+   * past the date withdrawals begin. Asked for, not paid: an account with
+   * nothing in it yet has still been asked.
+   */
+  public getFirstDrawMonth(): number | undefined {
+    return this.firstDrawMonth;
+  }
+
+  /**
+   * What dated expenses took out of the account in each simulated month, once
+   * income had paid its part; 0 where nothing was. When there is not enough for
+   * both, the ordinary withdrawal is paid first. Only meaningful after
+   * calculateGrowth() has been called.
+   */
+  public getExpenseSchedule(): number[] {
+    return this.expenseSchedule;
   }
 
   /**
@@ -262,8 +300,8 @@ export class InvestmentCalculator {
 
   /**
    * What the plan needs this account to pay out in each simulated month: the
-   * ordinary withdrawal as ASKED FOR, and whatever early access took, tax on
-   * its conversions included.
+   * ordinary withdrawal and the dated expenses as ASKED FOR, and whatever early
+   * access took, tax on its conversions included.
    *
    * Asked for, not paid: an account that has run dry pays nothing, but the
    * plan still needs the money, and a price that has to fund the plan cannot
@@ -364,19 +402,27 @@ export class InvestmentCalculator {
    * any rollover due along the way.
    * @param months - Months in this chunk (12 for full years)
    * @param monthlyGrowthRate - Monthly growth rate as decimal
+   * @param flows - The plan's fixed and dated cash flows, by month from today
    */
-  private simulateChunk(months: number, monthlyGrowthRate: number): void {
+  private simulateChunk(
+    months: number,
+    monthlyGrowthRate: number,
+    flows: PlanFlows,
+  ): void {
     for (let month = 0; month < months; month++) {
       // A plan can only spend what it holds. Capping the draw floors the
       // balance at zero, so an exhausted portfolio stops paying out instead of
       // compounding a negative balance at the growth rate.
       if (this.nominal > 0) this.hasHeldBalance = true;
       const early = this.takeEarlyDraw();
-      const requested = this.currentWithdrawal();
+      const withdrawal = this.currentWithdrawal(flows);
+      if (withdrawal > 0) this.firstDrawMonth ??= this.monthsElapsed;
+      const requested = withdrawal + flows.expense[this.monthsElapsed];
       this.outflowSchedule.push(requested + early.taken);
-      const withdrawal = Math.min(requested, Math.max(0, this.nominal));
-      this.withdrawalSchedule.push(withdrawal);
-      this.nominal -= withdrawal;
+      const paid = Math.min(requested, Math.max(0, this.nominal));
+      this.withdrawalSchedule.push(Math.min(withdrawal, paid));
+      this.expenseSchedule.push(Math.max(0, paid - withdrawal));
+      this.nominal -= paid;
       if (this.nominal <= 0) {
         this.nominal = 0;
         // Only a plan that asked for money it did not have has run dry; one
@@ -405,6 +451,11 @@ export class InvestmentCalculator {
         this.nominal +=
           this.props.monthlyContribution * (1 + monthlyGrowthRate);
       }
+      // Income the month had no use for is paid in the same way
+      if (flows.surplus[this.monthsElapsed] > 0) {
+        this.nominal +=
+          flows.surplus[this.monthsElapsed] * (1 + monthlyGrowthRate);
+      }
 
       this.monthsElapsed++;
       this.applyRolloverIfDue();
@@ -420,48 +471,24 @@ export class InvestmentCalculator {
 
   /**
    * Withdrawal the plan asks for in the month about to be simulated, before
-   * the balance is checked. Withdrawals begin withdrawalStartYear years from
-   * today. Whether the plan has withdrawals at all is decided by the caller,
-   * not here: basic mode passes 0 and no policy.
+   * the balance is checked. Whether the plan has withdrawals at all is decided
+   * by the caller, not here: basic mode passes 0 and no policy.
    *
-   * A dynamic policy replaces the fixed amount: it is re-evaluated from the
-   * nominal balance at the first withdrawal month and every 12 months after,
-   * with its guardrails indexed to that month so they stay constant in
-   * today's dollars rather than shrinking in real terms every year.
+   * A dynamic policy replaces the fixed amount, and what it asks for is kept
+   * ALREADY GROSSED for tax: the balance caps what leaves the portfolio, so a
+   * net figure would be compared against a gross balance every month.
    */
-  private currentWithdrawal(): number {
-    const {
+  private currentWithdrawal(flows: PlanFlows): number {
+    const { dynamicWithdrawal } = this.props;
+    if (!dynamicWithdrawal) return flows.withdrawal[this.monthsElapsed];
+    this.dynamicMonthly = ruleWithdrawal(
       dynamicWithdrawal,
-      monthlyWithdrawal,
-      inflationPct,
-      withdrawalTaxPct,
-      spendingKeepsPace,
-    } = this.props;
-    const sinceStart =
-      this.monthsElapsed - toMonths(this.props.withdrawalStartYear);
-    if (sinceStart < 0) return 0;
-    const index = guardrailIndex(inflationPct, this.monthsElapsed);
-    if (!dynamicWithdrawal) {
-      // A fixed withdrawal is a nominal instruction unless the plan says the
-      // spending it pays for keeps pace with prices, in which case the slider
-      // is a today's-dollars figure and the plan pays what it is worth on the
-      // day - the same treatment a dynamic policy's guardrails already get.
-      return grossWithdrawal(
-        spendingKeepsPace ? monthlyWithdrawal * index : monthlyWithdrawal,
-        withdrawalTaxPct,
-      );
-    }
-    if (sinceStart % MONTHS_PER_YEAR === 0) {
-      // Cached for the whole withdrawal year, and cached ALREADY GROSSED: the
-      // cap below is applied to what leaves the portfolio, so a net figure
-      // held here would be compared against a gross balance every month
-      this.dynamicMonthly = dynamicMonthlyWithdrawal(
-        this.nominal,
-        dynamicWithdrawal,
-        index,
-        withdrawalTaxPct,
-      );
-    }
+      this.props,
+      flows,
+      this.monthsElapsed,
+      this.nominal,
+      this.dynamicMonthly,
+    );
     return this.dynamicMonthly;
   }
 

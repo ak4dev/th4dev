@@ -14,6 +14,11 @@ expenses are not assumed to last the entire projection. Examples:
 mortgage payments ending at year 15, college tuition from years 18-22,
 childcare only for years 0-5.
 
+Partly built: the Cashflows tool takes dated income and expenses into the
+main plan, and both engines step them (`src/common/helpers/plan-flows.ts`).
+What is left is dates on the budget's own items and the schedule they
+would feed; build it on that module rather than on a second schedule.
+
 ### Commit Scope
 
 `feat(budget): expense phasing with start/end year bounds`
@@ -275,6 +280,9 @@ brackets)` — compares total tax: ladder strategy vs direct
 Estimate Social Security benefits at ages 62, 67 (FRA), and 70 using
 PIA-based calculations. Show the break-even age where delaying
 benefits becomes more profitable than claiming early.
+
+Partly built: a benefit the user already knows goes in as a Cashflows
+income from the year it starts. What is left is the estimate itself.
 
 ### Commit Scope
 

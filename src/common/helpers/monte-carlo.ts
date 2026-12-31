@@ -71,12 +71,8 @@ import {
 import type { DisplayTrack, PlanInputs, ReturnModel } from "../types/types";
 import { bisect } from "./bisect";
 import { EarlyAccessLedger } from "./early-access";
-import {
-  dynamicMonthlyWithdrawal,
-  grossWithdrawal,
-  guardrailIndex,
-  toMonths,
-} from "./investment-growth-calculator";
+import { ruleWithdrawal, toMonths } from "./investment-growth-calculator";
+import { planFlows, type PlanFlows } from "./plan-flows";
 
 /* ---------- Types ---------- */
 
@@ -207,6 +203,11 @@ interface SimOptions {
    * run supplies one so that both lanes of a path read the same market.
    */
   draw?: ReturnDraw;
+  /**
+   * The plan's fixed and dated cash flows. Every path of a run has the same
+   * ones, so a run works them out once and hands them to each.
+   */
+  flows?: PlanFlows;
 }
 
 /**
@@ -813,6 +814,7 @@ function simulateOnce(
     injection,
     grid = checkpointMonths(params.yearsOfGrowth),
     draw: pairedDraw,
+    flows = planFlows(params),
   }: SimOptions = {},
 ): SimPath {
   const {
@@ -820,26 +822,21 @@ function simulateOnce(
     projectedGain,
     yearsOfGrowth,
     monthlyContribution,
-    monthlyWithdrawal,
-    withdrawalStartYear,
     contributionStopYear,
     inflationPct,
     annualFeePct = 0,
     volatility,
     dynamicWithdrawal,
-    withdrawalTaxPct,
-    spendingKeepsPace,
     returnModel = "normal",
   } = params;
 
   const totalMonths = Math.max(0, toMonths(yearsOfGrowth));
   // Cash-flow windows use the same months-from-today resolution as
   // InvestmentCalculator: contribute while month < toMonths(stop) (an unset
-  // stop year, and only an unset one, means "until the horizon"), withdraw
-  // once month >= toMonths(start), and land the rollover after the month that
-  // completes injection.month months.
+  // stop year, and only an unset one, means "until the horizon"), and land the
+  // rollover after the month that completes injection.month months. What goes
+  // out, and when, is in `flows`, the same for both engines.
   const contributionEndMonth = toMonths(contributionStopYear ?? yearsOfGrowth);
-  const withdrawalStartMonth = toMonths(withdrawalStartYear);
   const monthlyFeeRate = annualFeePct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
   // Fisher deflator (1 + i)^-t, not (1 - i)^t; the minus sign belongs to the
   // exponent, so a zero rate leaves every checkpoint untouched
@@ -914,37 +911,22 @@ function simulateOnce(
     }
 
     // Withdrawals: a dynamic policy is re-evaluated from this path's own
-    // balance at the start of every withdrawal year, with its guardrails
-    // indexed to that month so they hold their value in today's dollars
-    const sinceStart = month - withdrawalStartMonth;
-    if (
-      dynamicWithdrawal &&
-      sinceStart >= 0 &&
-      sinceStart % MONTHS_PER_YEAR === 0
-    ) {
-      dynamicMonthly = dynamicMonthlyWithdrawal(
-        nominal,
+    // balance at the start of every withdrawal year. Everything here is
+    // already grossed for tax, BEFORE the cap below, so the balance floors at
+    // zero instead of going negative paying a tax it cannot afford.
+    if (dynamicWithdrawal) {
+      dynamicMonthly = ruleWithdrawal(
         dynamicWithdrawal,
-        guardrailIndex(inflationPct, month),
-        withdrawalTaxPct,
+        params,
+        flows,
+        month,
+        nominal,
+        dynamicMonthly,
       );
     }
-    // Only the fixed leg is grossed here: dynamicMonthly already came back
-    // grossed from the shared helper, and grossing it twice would be invisible
-    // at a zero rate and wrong at every other one. Both engines gross BEFORE
-    // the cap below, so the balance floors at zero instead of going negative
-    // paying a tax it cannot afford.
     const requested =
-      sinceStart < 0
-        ? 0
-        : dynamicWithdrawal
-          ? dynamicMonthly
-          : grossWithdrawal(
-              spendingKeepsPace
-                ? monthlyWithdrawal * guardrailIndex(inflationPct, month)
-                : monthlyWithdrawal,
-              withdrawalTaxPct,
-            );
+      (dynamicWithdrawal ? dynamicMonthly : flows.withdrawal[month]) +
+      flows.expense[month];
     // A path can only spend what it holds, exactly as InvestmentCalculator
     // caps its draw: the balance floors at zero instead of going negative and
     // compounding a debt for the rest of the horizon
@@ -969,6 +951,10 @@ function simulateOnce(
     if (month < contributionEndMonth) {
       nominal += monthlyContribution * (1 + monthlyRate);
     }
+    // Income the month had no use for is paid in the same way
+    if (flows.surplus[month] > 0) {
+      nominal += flows.surplus[month] * (1 + monthlyRate);
+    }
 
     // Apply any rollover due, then record whatever checkpoints land here
     const monthsDone = month + 1;
@@ -991,8 +977,9 @@ function simulatePaths(
   random: Random,
   options?: SimOptions,
 ): SimPath[] {
+  const flows = planFlows(params);
   return Array.from({ length: params.simCount }, () =>
-    simulateOnce(params, random, options),
+    simulateOnce(params, random, { ...options, flows }),
   );
 }
 

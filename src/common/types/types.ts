@@ -65,6 +65,35 @@ export interface DynamicWithdrawal {
   floor: number;
   /** Maximum monthly withdrawal in USD */
   ceiling: number;
+  /**
+   * How far the withdrawal in force may stand from ratePct of the balance, as
+   * a PERCENTAGE of it, before it is reset. Absent or 0 - and only then -
+   * resets it every year, which is all this policy did before the field
+   * existed, and every figure it produces is bit-for-bit what it was.
+   */
+  widthPct?: number;
+}
+
+/**
+ * Money a plan receives or pays on a date of its own, beside its contribution
+ * and its withdrawal: a pension, Social Security, school fees, the sale of a
+ * house. What each one does to the account is decided in plan-flows.ts.
+ *
+ * The amount is money received or spent, after tax, like the withdrawal it is
+ * set against.
+ */
+export interface PlanCashflow {
+  kind: "income" | "expense";
+  /** USD a month, or in all where `once` is set */
+  amount: number;
+  /** Years from today at which it is first paid */
+  startYear: number;
+  /** Years from today at which it stops; absent means it runs as long as the plan */
+  endYear?: number;
+  /** Paid a single time, at startYear */
+  once?: boolean;
+  /** Whether the amount is in today's dollars and rises with inflation */
+  indexed?: boolean;
 }
 
 /**
@@ -204,6 +233,8 @@ export interface PlanInputs {
   spendingKeepsPace?: boolean;
   /** Draws taken before `withdrawalStartYear`; absent means there are none */
   earlyAccess?: EarlyAccess;
+  /** Dated income and expenses of this account; absent means there are none */
+  cashflows?: readonly PlanCashflow[];
   /** Whether a rollover from the other lane lands in this plan */
   rollOver?: boolean;
   /**
@@ -242,6 +273,8 @@ export interface FeatureToggles {
   fire: boolean;
   scenarios: boolean;
   budget: boolean;
+  /** Dated income and expenses, set against the withdrawal */
+  cashflows: boolean;
   /** Percentage-of-balance withdrawals with floor/ceiling guardrails */
   dynamicWithdrawal: boolean;
   /** An effective tax rate on every dollar drawn from a lane */
@@ -331,6 +364,8 @@ export interface TH4State {
   };
   /** Budget expense items */
   budgetItems?: import("../helpers/budget-manager").BudgetItem[];
+  /** Dated income and expenses of both investments */
+  cashflows?: import("../helpers/cashflow-manager").Cashflow[];
   /** Scenario snapshots */
   scenarios?: import("../helpers/scenario-manager").ScenarioSnapshot[];
   /** Active page/tool identifier */

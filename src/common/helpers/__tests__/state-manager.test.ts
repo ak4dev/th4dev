@@ -709,6 +709,32 @@ describe("import sanitisation", () => {
     expect(result.budgetItems[0].name).toBe("Rent");
   });
 
+  it("keeps the cashflows that are cashflows, held to their own ranges", () => {
+    const row = {
+      id: "a",
+      name: "Pension",
+      kind: "income",
+      lane: "B",
+      amount: 1500,
+      startYear: 300,
+    };
+    const result = normalizeState({
+      ...fullExport,
+      cashflows: [
+        row,
+        { ...row, id: "b", kind: "loan" },
+        { ...row, id: "c", lane: "C" },
+        "junk",
+        null,
+      ] as unknown as TH4State["cashflows"],
+    });
+    expect(result.cashflows.map((c) => c.id)).toEqual(["a"]);
+    expect(result.cashflows[0].startYear).toBe(MAX_YEARS_OF_GROWTH);
+    // Not a list at all is a file this app never wrote; no list is an old one
+    expect(isValidTH4State({ ...fullExport, cashflows: "rent" })).toBe(false);
+    expect(normalizeState(fullExport).cashflows).toEqual([]);
+  });
+
   it("drops non-finite budget amounts and clamps a negative one to zero", () => {
     const result = normalizeState({
       ...fullExport,
@@ -1120,7 +1146,15 @@ describe("normalizeState - what an import may not carry in", () => {
     });
     expect(JSON.stringify(scenarios)).not.toContain("SECRET");
     expect(Object.keys(scenarios[0].state).sort()).toEqual(
-      ["budgetItems", "inputs", "sliders", "stock", "theme", "toggles"].sort(),
+      [
+        "budgetItems",
+        "cashflows",
+        "inputs",
+        "sliders",
+        "stock",
+        "theme",
+        "toggles",
+      ].sort(),
     );
     // The plan inside is still whole, and the session keeps its own endpoint
     expect(scenarios[0].state.stock?.holdings).toEqual([

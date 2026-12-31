@@ -17,6 +17,7 @@
 import { InvestmentCalculator, toMonths } from "./investment-growth-calculator";
 import { noWithdrawalBalance, solveForTarget } from "./solve-for-target";
 import { displayTrack, endingBalance } from "./growth-rows";
+import { laneCashflows, type Cashflow } from "./cashflow-manager";
 import { parseAmountInput } from "./format";
 import {
   DEFAULT_PROJECTED_GAIN,
@@ -54,6 +55,8 @@ export interface LaneContext {
   sliders: SliderValues;
   inputs: InputValues;
   toggles: TogglesState;
+  /** Dated income and expenses of both lanes; absent means there are none */
+  cashflows?: readonly Cashflow[];
 }
 
 /** Everything derived from one investment lane's inputs */
@@ -77,7 +80,7 @@ export interface Lane {
   withdrawals: number[];
   /** Positive early draws actually paid, before `withdrawals` begin */
   earlyDraws: number[];
-  /** Whether the plan takes money out at all, early or ordinarily */
+  /** Whether the plan takes money out at all: early, ordinarily or on a date */
   draws: boolean;
   /**
    * Span of the Target Value slider, in display units: the ending balance
@@ -87,6 +90,12 @@ export interface Lane {
   maxTarget: number;
   /** Span of this lane's withdrawal, floor and ceiling controls */
   withdrawalMax: number;
+  /**
+   * Whole months from today at which the plan first asks this lane for a
+   * withdrawal. It is the month withdrawals begin, unless dated income covers
+   * them at first.
+   */
+  firstDrawMonth: number;
   /**
    * Nominal balance this lane is holding when its first withdrawal is taken,
    * measured BEFORE that withdrawal is applied. It is the denominator an
@@ -205,7 +214,7 @@ export const targetSolvesWithdrawal = (t: TogglesState): boolean =>
 
 export function buildLane(
   id: LaneId,
-  { sliders: s, inputs, toggles: t }: LaneContext,
+  { sliders: s, inputs, toggles: t, cashflows }: LaneContext,
   today: Date,
   roll?: RolloverInto,
 ): Lane {
@@ -348,6 +357,9 @@ export function buildLane(
             annualConversion: s[key("annualConversion")] ?? MIN_VALUE,
           }
         : undefined,
+    cashflows: isTool(t, "cashflows")
+      ? laneCashflows(cashflows ?? [], id, years)
+      : undefined,
   };
   // The plan's one clock, handed down rather than read here: both lanes and
   // every date this panel prints have to agree on which day "today" is.
@@ -393,9 +405,10 @@ export function buildLane(
   // The unclamped rate leg, against what the policy actually paid first. Both
   // in nominal dollars at the withdrawal's own month, which is where the
   // engine evaluates the policy.
-  const firstWithdrawalMonth = toMonths(plan.withdrawalStartYear);
+  const firstDrawMonth =
+    calc.getFirstDrawMonth() ?? toMonths(plan.withdrawalStartYear);
   const balanceAtStart =
-    monthlyMatrix[firstWithdrawalMonth - 1]?.nominal ?? initialAmount;
+    monthlyMatrix[firstDrawMonth - 1]?.nominal ?? initialAmount;
   // See Lane.withdrawalSolveMax. The ceiling a GOAL may raise the withdrawal
   // to: withdrawalMax's own shape, read off the balance the plan draws from
   // rather than the one it opened with, so a plan that waits eighteen years
@@ -488,10 +501,14 @@ export function buildLane(
     ending,
     withdrawals,
     earlyDraws,
-    draws: withdrawals.length > 0 || earlyDraws.length > 0,
+    draws:
+      withdrawals.length > 0 ||
+      earlyDraws.length > 0 ||
+      calc.getExpenseSchedule().some((m) => m > 0),
     maxTarget,
     withdrawalMax,
     withdrawalSolveMax,
+    firstDrawMonth,
     balanceAtStart,
     displayTarget,
     deflator: track === "real" ? deflator : 1,
