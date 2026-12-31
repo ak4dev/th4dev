@@ -5,7 +5,7 @@
  * the DOM and generates a downloadable PDF report.
  * ================================================== */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { styled } from "../../../stitches.config";
 import type { PdfKeyValue } from "../../common/helpers/pdf-report-data";
 import { ErrorText } from "../ui/primitives";
@@ -19,7 +19,7 @@ interface PdfExportButtonProps {
   assumptions: PdfKeyValue[];
   /** Key metrics to include in the report */
   metrics: PdfKeyValue[];
-  /** True while the figures above are still being worked out */
+  /** True while the figures above are still being worked out; a report asked for meanwhile waits for them */
   waiting?: boolean;
 }
 
@@ -81,43 +81,56 @@ export default function PdfExportButton({
   metrics,
   waiting = false,
 }: PdfExportButtonProps) {
-  const [generating, setGenerating] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const making = useRef(false);
 
-  const handleExport = async () => {
-    setGenerating(true);
-    setError(null);
-    try {
-      const generatePdfReport = await loadPdfRenderer();
-      await generatePdfReport({
-        title: "fi Investment Report",
-        generatedAt: new Date().toLocaleString(),
-        assumptions,
-        metrics,
-        chartElement: chartSelector
-          ? document.querySelector<HTMLElement>(chartSelector)
-          : null,
-      });
-    } catch (err) {
-      // Without this the button just slides back to "Export PDF" and the only
-      // trace of the failure is an unhandled rejection in the console.
-      setError(
-        err instanceof Error && err.message
-          ? `PDF export failed: ${err.message}`
-          : "PDF export failed. Please try again.",
-      );
-    } finally {
-      setGenerating(false);
-    }
-  };
+  // Asking and making are two steps, because a press is often what unsettles
+  // the figures: it takes the focus out of a number box, which commits what was
+  // typed there, between the button going down and coming up again. The button
+  // used to be switched off while figures were being worked out, and one that is
+  // switched off half-way through a press never hears the click.
+  useEffect(() => {
+    if (!asked || waiting || making.current) return;
+    making.current = true;
+    const make = async () => {
+      try {
+        const generatePdfReport = await loadPdfRenderer();
+        await generatePdfReport({
+          title: "fi Investment Report",
+          generatedAt: new Date().toLocaleString(),
+          assumptions,
+          metrics,
+          chartElement: chartSelector
+            ? document.querySelector<HTMLElement>(chartSelector)
+            : null,
+        });
+      } catch (err) {
+        // Without this the button just slides back to "Export PDF" and the only
+        // trace of the failure is an unhandled rejection in the console.
+        setError(
+          err instanceof Error && err.message
+            ? `PDF export failed: ${err.message}`
+            : "PDF export failed. Please try again.",
+        );
+      } finally {
+        making.current = false;
+        setAsked(false);
+      }
+    };
+    void make();
+  }, [asked, waiting, assumptions, metrics, chartSelector]);
 
   return (
     <>
       <Button
-        onClick={() => void handleExport()}
-        disabled={generating || waiting}
+        onClick={() => {
+          setError(null);
+          setAsked(true);
+        }}
+        disabled={asked}
       >
-        {generating ? "Generating..." : "Export PDF"}
+        {asked ? "Generating..." : "Export PDF"}
       </Button>
       {error && <ErrorText css={{ marginTop: "6px" }}>{error}</ErrorText>}
     </>
