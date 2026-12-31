@@ -10,6 +10,7 @@ fi is a React + TypeScript investment calculator with:
 - Fee & expense ratio tracking
 - Budget builder with category breakdown
 - Dated income and expenses (cashflows)
+- Spending guide: the withdrawal for a chosen chance of lasting, and when to change it
 - Scenario snapshot save/load/compare
 - PDF report export
 - Portfolio capital preservation analysis
@@ -60,7 +61,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 ### Toggle System
 
 - Core toggles (Advanced, Inflated) always visible
-- Tool toggles (Rollover, Fees, Portfolio, Monte Carlo, FIRE, Scenarios, Budget, Cashflows, Dynamic Withdrawal, Taxes, Indexed Spending, SEPP Limit, Early Access) visible only in Advanced mode
+- Tool toggles (Rollover, Fees, Portfolio, Monte Carlo, FIRE, Scenarios, Budget, Cashflows, Spending Guide, Taxes, Indexed Spending, SEPP Limit, Early Access) visible only in Advanced mode
 - `TogglesState` is defined ONCE, in `src/common/types/types.ts` (`TH4State.toggles` is a `TogglesState`) — never redeclare it locally
 
 ### State Management
@@ -72,7 +73,9 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 ### Calculator Engine
 
 - `InvestmentCalculatorProps` (`src/common/types/types.ts`) is a plain input object with no setter callbacks; callers construct an `InvestmentCalculator`, call `calculateGrowth()`, and read results from its getters (`getGrowthMatrix()`, `getWithdrawalSchedule()`, `getCumulativeFees()`, ...)
-- `dynamicWithdrawal?: DynamicWithdrawal` (rate % of balance with floor/ceiling) replaces `monthlyWithdrawal` when present; the hub passes it only when `toggles.advanced && toggles.dynamicWithdrawal`, and Monte Carlo applies the same policy per simulated path
+- `dynamicWithdrawal?: DynamicWithdrawal` (the share-of-balance rule: rate %, floor, ceiling, guardrail width) replaces `monthlyWithdrawal` when present. It is a setting of the Spending Guide, so the hub passes it only when `isDynamic(toggles)`; both engines ask `ruleWithdrawal` once a year
+- The Spending Guide (`spending-guide.ts`) asks the simulation and never works a figure out for itself: it replays the markets of `drawMarkets` with one number of the plan changed. Anything that changes how a run is simulated is therefore already in it
+- A target (`storedGoal`) moves no input, in any mode
 - `cashflows?: PlanCashflow[]` (dated income and expenses) is set against the fixed withdrawal by `planFlows` in `plan-flows.ts`, once per plan; both engines step the result — change the order money is used in there, never in one engine
 - `earlyAccess?: EarlyAccess` (draws before `withdrawalStartYear`) is stepped by ONE ledger, `EarlyAccessLedger` in `early-access.ts`, which both engines call — change the rules there, never in one engine
 

@@ -11,15 +11,16 @@ import {
   planAnchor,
   toMonths,
 } from "../common/helpers/investment-growth-calculator";
-import { formatCurrency } from "../common/helpers/format";
+import { formatCurrency, formatRisk } from "../common/helpers/format";
 import {
   buildLanes,
   isDynamic,
   isRollover,
   isTool,
-  solveLaneTarget,
+  storedGoal,
   type Lane,
 } from "../common/helpers/lane-model";
+import { guideInput, guideSimulates } from "../common/helpers/spending-guide";
 import { planCaveats, seppChecks } from "../common/helpers/plan-checks";
 import type { SeppCheck } from "../common/helpers/sepp";
 import {
@@ -29,6 +30,7 @@ import {
   focusRing,
 } from "./ui/primitives";
 import {
+  guideMetrics,
   planAssumptions,
   type PdfKeyValue,
 } from "../common/helpers/pdf-report-data";
@@ -38,6 +40,7 @@ import PortfolioPanel from "./portfolio/PortfolioPanel";
 import { portfolioLane } from "./portfolio/portfolio-lane";
 import LanePanel from "./calculator/LanePanel";
 import SeppPanel from "./calculator/SeppPanel";
+import SpendingGuidePanel from "./calculator/SpendingGuidePanel";
 import { InvestmentSlider } from "./calculator/NumericInputs";
 import { MonteCarloSettings, ToolSwitches } from "./calculator/ToolSwitches";
 import FirePanel from "./fire/FirePanel";
@@ -56,6 +59,9 @@ import {
   DEFAULT_FIRE_CURRENT_AGE,
   DEFAULT_FIRE_RETIREMENT_AGE,
   DEFAULT_SEPP_RATE,
+  DEFAULT_GUIDE_TARGET,
+  DEFAULT_GUIDE_CUT,
+  DEFAULT_GUIDE_RAISE,
   MAX_INFLATION_RATE,
   DEFAULT_VOLATILITY,
   MONTE_CARLO_SEED,
@@ -73,6 +79,7 @@ import {
 } from "../common/helpers/lane-monte-carlo";
 import { useJsonMemo } from "../common/hooks/useJsonMemo";
 import { useMonteCarlo } from "../common/hooks/useMonteCarlo";
+import { useSpendingGuide } from "../common/hooks/useSpendingGuide";
 import type { PercentileBand } from "../common/helpers/monte-carlo";
 import { clampSlider } from "../common/helpers/state-manager";
 import type { PortfolioHolding } from "../common/types/portfolio-types";
@@ -275,9 +282,9 @@ const spendableNote = (l: Lane, paid: number[]): string[] => {
  * gross means before fees and inflation. Two orthogonal senses of one word in
  * one info panel is how a reader ends up confidently misreading both.
  *
- * The two ends of a policy's range each moved in meaning once guardrails
- * became inflation-indexed: a floor equal to the ceiling still spans a range,
- * because the guardrails rise with inflation. So the range collapses to a
+ * The two ends of a policy's range each moved in meaning once the floor and
+ * the ceiling became inflation-indexed: a floor equal to the ceiling still
+ * spans a range, because both rise with inflation. So the range collapses to a
  * single figure only when the policy never moved, and the notes say why.
  */
 const dynamicWithdrawalRange = (
@@ -290,7 +297,7 @@ const dynamicWithdrawalRange = (
   // default ceiling is the slider span rather than a figure anyone picked, so
   // the row says so instead of printing a flat number that looks like a policy
   if (l.ceilingBinds) notes.push("held at the ceiling");
-  if (l.plan.inflationPct > 0) notes.push("guardrails indexed");
+  if (l.plan.inflationPct > 0) notes.push("floor and ceiling indexed");
   notes.push(...spendableNote(l, paid));
   return `${moRange(paid)} drawn nominal (${notes.join(", ")})`;
 };
@@ -372,13 +379,6 @@ const seppRow = (l: Lane, check: SeppCheck | undefined): PdfKeyValue[] =>
     : [];
 
 /**
- * A risk share as a percentage. A real but small risk is shown as "<1%"
- * rather than rounded to a "0%" that reads as impossible.
- */
-const riskPct = (risk: number): string =>
-  risk > 0 && risk < 0.005 ? "<1%" : `${Math.round(risk * 100)}%`;
-
-/**
  * Percentile summary of one band set at its horizon.
  *
  * These three rows describe ONE POOL - the portfolio the band set was drawn
@@ -416,7 +416,7 @@ const mcRows = (label: string, bands: PercentileBand[]): PdfKeyValue[] => {
       // with nothing" for a pair whose 25th percentile was $36,000.
       value:
         last.p10 <= 0
-          ? `${formatCurrency(0)} (${riskPct(last.emptyPct)} end with nothing)`
+          ? `${formatCurrency(0)} (${formatRisk(last.emptyPct)} end with nothing)`
           : `${formatCurrency(last.p10)} (1 in 10 end below)`,
     },
   ];
@@ -475,7 +475,7 @@ const ruinRows = (
       ? [
           {
             label: `(${a.id}) Chance of Running Out`,
-            value: riskPct(legs ? legs.a : last.depletedPct),
+            value: formatRisk(legs ? legs.a : last.depletedPct),
           },
         ]
       : [];
@@ -486,7 +486,7 @@ const ruinRows = (
         ? [
             {
               label: `(${a.id}) Runs Dry Before Rollover`,
-              value: `${riskPct(legs.a)} (by ${dateAfterMonths(rollover.today, rollover.month)})`,
+              value: `${formatRisk(legs.a)} (by ${dateAfterMonths(rollover.today, rollover.month)})`,
             },
           ]
         : []),
@@ -494,7 +494,7 @@ const ruinRows = (
         ? [
             {
               label: "(Portfolio) Chance of Running Out",
-              value: `${riskPct(last.depletedPct)} (either account, not the total)`,
+              value: `${formatRisk(last.depletedPct)} (either account, not the total)`,
             },
           ]
         : []),
@@ -506,7 +506,7 @@ const ruinRows = (
         ? [
             {
               label: `(${lane.id}) Chance of Running Out`,
-              value: riskPct(leg),
+              value: formatRisk(leg),
             },
           ]
         : [],
@@ -517,7 +517,7 @@ const ruinRows = (
       ? [
           {
             label: `(${a.id} or ${b.id}) Chance of Running Out`,
-            value: `${riskPct(last.depletedPct)} (either account, not the total)`,
+            value: `${formatRisk(last.depletedPct)} (either account, not the total)`,
           },
         ]
       : []),
@@ -646,23 +646,26 @@ export default function InvestmentCalculatorModern({
   // the same plan draws the same cone on every load and in every export.
   //
   // With the tool off there is no input at all. The parameters used to be
-  // assembled, stringified and parsed on every render either way, and
-  // runMonteCarlo answered with a fresh pair of empty arrays, which broke the
-  // identity of every prop downstream of it.
+  // stringified and parsed on every render either way, and runMonteCarlo
+  // answered with a fresh pair of empty arrays, which broke the identity of
+  // every prop downstream of it.
+  const mcLanes = {
+    a: toMcParams(laneA, {
+      volatility: sliders.volatilityA ?? DEFAULT_VOLATILITY,
+      seed: MONTE_CARLO_SEED,
+      returnModel: toggles.returnModel,
+    }),
+    b: toMcParams(laneB, {
+      volatility: sliders.volatilityB ?? DEFAULT_VOLATILITY,
+      seed: MONTE_CARLO_SEED,
+      returnModel: toggles.returnModel,
+    }),
+  };
   const mcInput = useJsonMemo<McInput | null>(
     mcMode === "off"
       ? null
       : {
-          a: toMcParams(laneA, {
-            volatility: sliders.volatilityA ?? DEFAULT_VOLATILITY,
-            seed: MONTE_CARLO_SEED,
-            returnModel: toggles.returnModel,
-          }),
-          b: toMcParams(laneB, {
-            volatility: sliders.volatilityB ?? DEFAULT_VOLATILITY,
-            seed: MONTE_CARLO_SEED,
-            returnModel: toggles.returnModel,
-          }),
+          ...mcLanes,
           mode: mcMode,
           // The Inflated toggle, named. It rides on the INPUT rather than
           // inside the params so the memo re-runs when it flips, and so the
@@ -675,42 +678,27 @@ export default function InvestmentCalculatorModern({
     pending: simulating,
   } = useMonteCarlo(mcInput);
 
-  /* ---------------- Target Value Handlers ---------------- */
+  /* ---------------- Spending Guide ---------------- */
 
-  /**
-   * Commits the lane's goal along with the fixed withdrawal that reaches it,
-   * where the mode offers one, atomically. The decision itself is
-   * solveLaneTarget's, in lane-model; this is the state write it produces.
-   * No other slider is ever part of it.
-   */
-  const solveTarget = useCallback(
-    (lane: Lane, target: number) => {
-      const solved = solveLaneTarget(lane, target, toggles);
-      // Through the same range the import gate applies, like every other
-      // write here: a goal typed past the sanity limit must not come back
-      // from a reload as a different number
-      setSliders((prev) => ({
-        ...prev,
-        ...Object.fromEntries(
-          Object.entries(solved).map(([key, value]) => [
-            key,
-            clampSlider(key as SliderKey, value),
-          ]),
-        ),
-      }));
-    },
-    [toggles, setSliders],
+  const guideTarget = sliders.guideTarget ?? DEFAULT_GUIDE_TARGET;
+  const guideCut = sliders.guideCut ?? DEFAULT_GUIDE_CUT;
+  const guideRaise = sliders.guideRaise ?? DEFAULT_GUIDE_RAISE;
+  const chances = { target: guideTarget, cut: guideCut, raise: guideRaise };
+  const { latest: guide, pending: guiding } = useSpendingGuide(
+    useJsonMemo(guideInput({ A: laneA, B: laneB }, mcLanes, toggles, chances)),
   );
+
+  /* ---------------- Target Value ---------------- */
 
   // One handler per lane instead of a closure built during render, so a panel
   // is handed the same function until its own lane changes.
   const handleTargetA = useCallback(
-    (target: number) => solveTarget(laneA, target),
-    [solveTarget, laneA],
+    (target: number) => updateSlider("targetValueA", storedGoal(laneA, target)),
+    [updateSlider, laneA],
   );
   const handleTargetB = useCallback(
-    (target: number) => solveTarget(laneB, target),
-    [solveTarget, laneB],
+    (target: number) => updateSlider("targetValueB", storedGoal(laneB, target)),
+    [updateSlider, laneB],
   );
 
   /* ---------------- Plan Checks ---------------- */
@@ -734,9 +722,9 @@ export default function InvestmentCalculatorModern({
 
   /* ---------------- Info Panel ---------------- */
 
-  // Every row the panel prints, and the same list the PDF takes as its
-  // metrics. Rebuilt only when a lane, a toggle or a fresh
-  // set of bands actually changes it.
+  // Every row the panel prints, all of which the PDF takes as its metrics.
+  // Rebuilt only when a lane, a toggle or a fresh set of bands actually
+  // changes it.
   const infoItems = useMemo<PdfKeyValue[]>(() => {
     const laneRows = (l: Lane): PdfKeyValue[] => {
       const { id, plan: p } = l;
@@ -746,17 +734,14 @@ export default function InvestmentCalculatorModern({
       // in, not what its stop year says it would pay in if it paid anything
       const contributing = p.monthlyContribution > 0;
       const depletedAt = l.calc.getDepletedAtMonth();
-      // Re-derived from the plan on every render (see Lane.targetCapped), so
-      // it is never a stale memory of an earlier solve: the withdrawal sits
-      // at the bound that would help and the plan still misses the goal
-      const capped = l.targetCapped ? " (capped)" : "";
       return [
         ...(toggles.advanced
           ? [
               {
                 label: `(${id}) Withdrawal Start`,
+                // When the account first pays, which dated income can put off
                 value: withdrawing
-                  ? dateAfterYears(today, p.withdrawalStartYear)
+                  ? dateAfterMonths(today, l.firstDrawMonth)
                   : "N/A",
               },
               {
@@ -827,9 +812,9 @@ export default function InvestmentCalculatorModern({
         {
           label: `(${id}) Target Reached`,
           value: l.targetReached
-            ? `${l.targetReached.x.getFullYear()} (yr ${yearsFromToday(today, l.targetReached.x)})${capped}`
+            ? `${l.targetReached.x.getFullYear()} (yr ${yearsFromToday(today, l.targetReached.x)})`
             : l.displayTarget > 0
-              ? `> ${p.yearsOfGrowth} yrs${capped}`
+              ? `> ${p.yearsOfGrowth} yrs`
               : "N/A",
         },
         ...(toggles.advanced
@@ -988,6 +973,12 @@ export default function InvestmentCalculatorModern({
     [lanes, toggles, sliders],
   );
 
+  // The panel's rows, and what the guide says in sentences of its own on screen
+  const metrics = useMemo<PdfKeyValue[]>(
+    () => [...infoItems, ...guideMetrics(lanes, guide)],
+    [infoItems, lanes, guide],
+  );
+
   /* ---------------- FIRE ---------------- */
 
   // The plans themselves, not figures boiled down from them: FIRE runs the
@@ -1029,8 +1020,9 @@ export default function InvestmentCalculatorModern({
             rolloverApplied={rolloverApplied}
             updateToggle={updateToggle}
           />
-          {isTool(toggles, "monteCarlo") && (
+          {(isTool(toggles, "monteCarlo") || guideSimulates(toggles)) && (
             <MonteCarloSettings
+              cone={isTool(toggles, "monteCarlo")}
               volatilityA={sliders.volatilityA ?? DEFAULT_VOLATILITY}
               volatilityB={sliders.volatilityB ?? DEFAULT_VOLATILITY}
               returnModel={toggles.returnModel}
@@ -1038,6 +1030,18 @@ export default function InvestmentCalculatorModern({
               updateSlider={updateSlider}
               updateToggle={updateToggle}
             />
+          )}
+          {isTool(toggles, "spendingGuide") && (
+            <ToggleSection>
+              <SpendingGuidePanel
+                lanes={lanes}
+                dynamic={isDynamic(toggles)}
+                latest={guide}
+                sliders={sliders}
+                updateSlider={updateSlider}
+                updateToggle={updateToggle}
+              />
+            </ToggleSection>
           )}
           {isTool(toggles, "sepp") && (
             <ToggleSection>
@@ -1101,8 +1105,8 @@ export default function InvestmentCalculatorModern({
       <PdfExportButton
         chartSelector=".recharts-wrapper"
         assumptions={assumptions}
-        metrics={infoItems}
-        waiting={simulating || drawnChart !== chart}
+        metrics={metrics}
+        waiting={simulating || guiding || drawnChart !== chart}
       />
 
       {/* First of the panels: what is entered here changes the chart above */}

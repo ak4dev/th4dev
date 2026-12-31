@@ -22,6 +22,7 @@ import {
   MAX_ANNUAL_CONVERSION,
   MAX_ANNUAL_CONVERSION_LIMIT,
   MAX_ANNUAL_FEE,
+  MAX_GUARDRAIL_WIDTH,
   MAX_WITHDRAWAL_TAX,
   MAX_MONTHLY_CONTRIBUTION,
   MAX_MONTHLY_CONTRIBUTION_LIMIT,
@@ -248,6 +249,13 @@ function LanePanel({
                 0.1,
                 dynamic.ratePct,
               )}
+              {slider(
+                "guardrailWidth",
+                "Guardrail Width (%)",
+                MAX_GUARDRAIL_WIDTH,
+                1,
+                dynamic.widthPct,
+              )}
               {withdrawalSlider(
                 "withdrawalFloor",
                 "Withdrawal Floor",
@@ -259,10 +267,14 @@ function LanePanel({
                 dynamic.ceiling,
               )}
               <HelperText>
-                Floor and ceiling are in today's dollars: both are indexed to
-                inflation each year, so the ceiling never forces a real spending
-                cut. Each track spans what this plan could plausibly draw — type
-                a larger figure into either box and the tracks grow to fit it.
+                The width is how far the withdrawal may drift from the rate
+                before a yearly review resets it: at 20, a withdrawal set at 4%
+                is left alone until it is more than a fifth above or below 4% of
+                the balance. At 0 it is reset every year. Floor and ceiling are
+                in today's dollars: both are indexed to inflation each year, so
+                the ceiling never forces a real spending cut. Their tracks span
+                what this plan could plausibly draw — type a larger figure into
+                either box and the tracks grow to fit it.
               </HelperText>
             </>
           ) : (
@@ -311,8 +323,8 @@ function LanePanel({
           )}
         </>
       )}
-      {/* Goal for the ending balance; in advanced fixed-withdrawal mode it also
-          solves the monthly withdrawal (see targetSolvesWithdrawal) */}
+      {/* Goal for the ending balance: a marker, and what the Spending Guide
+          leaves behind. It moves no other control. */}
       <TargetControl lane={lane} onTarget={onTarget} />
     </PanelContainer>
   );

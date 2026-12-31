@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatAbout,
+  formatChance,
   formatCurrency,
+  formatRisk,
   formatPrice,
   formatSignedPercent,
   parseAmountInput,
@@ -24,6 +27,31 @@ describe("formatCurrency", () => {
   it("renders non-finite values as N/A", () => {
     expect(formatCurrency(Infinity)).toBe("N/A");
     expect(formatCurrency(NaN)).toBe("N/A");
+  });
+});
+
+describe("formatAbout", () => {
+  it("keeps three figures, whatever the size", () => {
+    expect(formatAbout(877_521)).toBe("$878,000");
+    expect(formatAbout(2_638_372)).toBe("$2,640,000");
+    expect(formatAbout(2_107)).toBe("$2,110");
+    expect(formatAbout(84)).toBe("$84");
+    expect(formatAbout(0)).toBe("$0");
+  });
+});
+
+describe("formatRisk and formatChance", () => {
+  it("never round a small risk away, from either side", () => {
+    expect(formatRisk(0)).toBe("0%");
+    expect(formatRisk(0.002)).toBe("<1%");
+    expect(formatRisk(0.34)).toBe("34%");
+    expect(formatChance(0.998)).toBe(">99%");
+    expect(formatChance(0.66)).toBe("66%");
+    expect(formatChance(0.001)).toBe("<1%");
+  });
+
+  it("promise nothing, even where no simulated market went wrong", () => {
+    expect(formatChance(1)).toBe(">99%");
   });
 });
 

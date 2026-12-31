@@ -535,7 +535,7 @@ describe("dynamic withdrawals (percentage of balance)", () => {
     expect(none.getWithdrawalSchedule()).toEqual(repeat(0, 12));
   });
 
-  it("indexes the guardrails to inflation so they hold today's dollars", () => {
+  it("indexes the floor and the ceiling to inflation so they hold today's dollars", () => {
     // 3% inflation, 0% gain, a floor and ceiling pinned together at 1000: the
     // nominal draw must rise by 3% a year to stay worth 1000 today
     const c = new InvestmentCalculator(
@@ -549,12 +549,12 @@ describe("dynamic withdrawals (percentage of balance)", () => {
     for (const year of [0, 1, 2]) {
       const nominal = schedule[year * 12];
       expect(nominal).toBeCloseTo(1000 * Math.pow(1.03, year), 6);
-      // Deflated back to today, every year's guardrail is the same 1000
+      // Deflated back to today, every year's floor is the same 1000
       expect(nominal * Math.pow(1.03, -year)).toBeCloseTo(1000, 6);
     }
   });
 
-  it("leaves the guardrails alone when there is no inflation", () => {
+  it("leaves the floor and the ceiling alone when there is no inflation", () => {
     const c = new InvestmentCalculator(
       dynamic({ yearsOfGrowth: 3 }, { ratePct: 0, floor: 1000, ceiling: 1000 }),
     );
@@ -1182,26 +1182,91 @@ describe("a taxed withdrawal", () => {
     expect(Number.isFinite(grossWithdrawal(1000, 1e9))).toBe(true);
   });
 
-  it("grosses a dynamic policy's guardrails and leaves its rate alone", () => {
+  describe("the guardrail width", () => {
+    const rule = { ratePct: 6, floor: 0, ceiling: 100_000 };
+    const wide = { ...rule, widthPct: 20 };
+    /** The next year's draw at `balance`, with $5,000 a month in force */
+    const next = (balance: number, inForce = 5_000, r = wide) =>
+      dynamicMonthlyWithdrawal(balance, r, { inForce });
+
+    it("leaves the draw alone while it is within that much of the share", () => {
+      // $5,000 is 6% of a million. A fifth over the share is where the
+      // balance is $833,333, and a fifth under it where it is $1,250,000
+      expect(next(1_000_000)).toBe(5_000);
+      expect(next(833_334)).toBe(5_000);
+      expect(next(1_249_999)).toBe(5_000);
+    });
+
+    it("resets it to the share, not to the edge, once it is not", () => {
+      expect(next(833_333)).toBeCloseTo(833_333 * 0.005, 6);
+      expect(next(1_250_001)).toBeCloseTo(1_250_001 * 0.005, 6);
+      expect(next(500_000)).toBe(2_500);
+    });
+
+    it("is the yearly reset it always was at a width of 0", () => {
+      for (const balance of [0, 123_456.78, 1_000_000, 7_654_321]) {
+        const plain = dynamicMonthlyWithdrawal(balance, rule);
+        expect(next(balance, 5_000, { ...rule, widthPct: 0 })).toBe(plain);
+        // And a first review has nothing in force to leave alone
+        expect(dynamicMonthlyWithdrawal(balance, wide)).toBe(plain);
+      }
+    });
+
+    it("still answers to the floor and the ceiling", () => {
+      const held = { ...wide, floor: 5_200, ceiling: 5_400 };
+      expect(next(1_000_000, 5_000, held)).toBe(5_200);
+      expect(next(1_000_000, 5_900, held)).toBe(5_400);
+    });
+
+    it("compares what the spending has risen to, where spending rises", () => {
+      // No growth, and a rate that a year's draws do not move by a fifth. At
+      // 10% inflation the draw reaches a fifth over its share in the second
+      // review, and is left at what prices made of it until then
+      const paid = (spendingKeepsPace: boolean) => {
+        const calc = new InvestmentCalculator({
+          initialAmount: 1_000_000,
+          projectedGain: 0,
+          yearsOfGrowth: 4,
+          monthlyContribution: 0,
+          monthlyWithdrawal: 0,
+          withdrawalStartYear: 0,
+          inflationPct: 10,
+          spendingKeepsPace,
+          dynamicWithdrawal: { ...wide, ratePct: 3 },
+        });
+        calc.calculateGrowth();
+        const months = calc.getWithdrawalSchedule();
+        return [0, 12, 24, 36].map((m) => months[m]);
+      };
+      const [first, second, third] = paid(true);
+      expect(first).toBe(2_500);
+      expect(second).toBeCloseTo(2_750, 6);
+      // $3,025 against a share of $2,342.50: more than a fifth over
+      expect(third).toBeCloseTo(((1_000_000 - 30_000 - 33_000) * 0.03) / 12, 6);
+      // Held flat it only drifts as far as the balance does, and never resets
+      expect(paid(false)).toEqual([2_500, 2_500, 2_500, 2_500]);
+    });
+  });
+
+  it("grosses a dynamic policy's floor and ceiling and leaves its rate alone", () => {
     // "4% of the balance" has a settled meaning outside this app. A floor is
     // a statement about groceries, so it is spendable and grosses up.
     const policy = { ratePct: 4, floor: 0, ceiling: 1_000_000 };
-    expect(dynamicMonthlyWithdrawal(300_000, policy, 1, 25)).toBe(
+    expect(dynamicMonthlyWithdrawal(300_000, policy, { taxPct: 25 })).toBe(
       (300_000 * 4) / 100 / 12,
     );
     const floored = { ratePct: 0, floor: 2000, ceiling: 1_000_000 };
-    expect(dynamicMonthlyWithdrawal(300_000, floored, 1, 25)).toBeCloseTo(
-      2000 / 0.75,
-      6,
-    );
+    expect(
+      dynamicMonthlyWithdrawal(300_000, floored, { taxPct: 25 }),
+    ).toBeCloseTo(2000 / 0.75, 6);
   });
 
   it("keeps the floor-beats-ceiling tie-break under tax", () => {
-    // Both guardrails are grossed by the same positive factor, so their
+    // Both limits are grossed by the same positive factor, so their
     // ordering survives; grossing one and not the other would invert it
     const inverted = { ratePct: 10, floor: 3000, ceiling: 1000 };
-    expect(dynamicMonthlyWithdrawal(100_000, inverted, 1, 40)).toBe(
-      dynamicMonthlyWithdrawal(100_000, inverted, 1) / 0.6,
+    expect(dynamicMonthlyWithdrawal(100_000, inverted, { taxPct: 40 })).toBe(
+      dynamicMonthlyWithdrawal(100_000, inverted) / 0.6,
     );
   });
 });
@@ -1248,7 +1313,7 @@ describe("spending that keeps pace with prices", () => {
     expect(paid[12]).toBeCloseTo(1100, 6);
   });
 
-  it("leaves a dynamic policy alone: its guardrails are already indexed", () => {
+  it("leaves a dynamic policy alone: its limits are already indexed", () => {
     const policy = {
       dynamicWithdrawal: { ratePct: 4, floor: 500, ceiling: 5000 },
       monthlyWithdrawal: 0,

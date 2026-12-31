@@ -34,6 +34,9 @@ import {
   DEFAULT_VOLATILITY,
   DEFAULT_WITHDRAWAL_TAX,
   DEFAULT_SEPP_RATE,
+  DEFAULT_GUIDE_TARGET,
+  DEFAULT_GUIDE_CUT,
+  DEFAULT_GUIDE_RAISE,
   DEFAULT_WITHDRAWAL_RATE,
   DEFAULT_WITHDRAWAL_FLOOR,
   DEFAULT_WITHDRAWAL_CEILING,
@@ -112,6 +115,7 @@ export const DEFAULT_TOGGLES: TogglesState = {
   scenarios: false,
   budget: false,
   cashflows: false,
+  spendingGuide: false,
   dynamicWithdrawal: false,
   taxes: false,
   spendingKeepsPace: false,
@@ -151,6 +155,9 @@ export const DEFAULT_SLIDERS: Record<DefaultedSliderKey, number> = {
   ...lanes("withdrawalRate", DEFAULT_WITHDRAWAL_RATE),
   ...lanes("withdrawalFloor", DEFAULT_WITHDRAWAL_FLOOR),
   ...lanes("withdrawalCeiling", DEFAULT_WITHDRAWAL_CEILING),
+  // No width is what the rule had before it had one, so a saved plan that does
+  // not name it goes on drawing what it drew
+  ...lanes("guardrailWidth", 0),
   ...lanes("targetValue", DEFAULT_TARGET_VALUE),
   ...lanes("annualFee", 0),
   ...lanes("volatility", DEFAULT_VOLATILITY),
@@ -165,6 +172,9 @@ export const DEFAULT_SLIDERS: Record<DefaultedSliderKey, number> = {
   fireCurrentAge: DEFAULT_FIRE_CURRENT_AGE,
   fireRetirementAge: DEFAULT_FIRE_RETIREMENT_AGE,
   seppRate: DEFAULT_SEPP_RATE,
+  guideTarget: DEFAULT_GUIDE_TARGET,
+  guideCut: DEFAULT_GUIDE_CUT,
+  guideRaise: DEFAULT_GUIDE_RAISE,
 };
 
 export const DEFAULT_INPUTS: InputValues = {
@@ -421,6 +431,33 @@ function clampSliders(sliders: SliderValues): SliderValues {
   return result;
 }
 
+/* ---------- Toggles ---------- */
+
+/**
+ * Every toggle, read by VALUE as well as by key, because this is the only gate
+ * that CAN repair one: checking the key alone let a hand-edited file put an
+ * arbitrary string where a mode belongs and it arrived intact at the engine's
+ * switch. The import guard deliberately does not do this job - rejecting a
+ * whole plan over one unrecognised word is a worse answer than replacing the
+ * word.
+ *
+ * Dynamic Withdrawal used to be a tool of its own and is now the spending rule
+ * inside the Spending Guide. A plan saved with it on, before there was a guide
+ * to switch on, therefore opens with the guide on, and draws what it drew.
+ */
+function normalizeToggles(raw: TH4State["toggles"]): TogglesState {
+  const known = Object.fromEntries(
+    Object.entries(
+      pickWhere<string, unknown>(raw, TOGGLE_KEYS, isDefined),
+    ).filter(([key, val]) => isValidToggle(key, val)),
+  ) as Partial<TogglesState>;
+  return {
+    ...DEFAULT_TOGGLES,
+    ...known,
+    spendingGuide: known.spendingGuide ?? known.dynamicWithdrawal ?? false,
+  };
+}
+
 /* ---------- Portfolio ---------- */
 
 /** Allocations are shares of one portfolio, so a merged position cannot exceed the whole. */
@@ -584,20 +621,7 @@ export function normalizeState(raw: TH4State): NormalizedState {
       ...DEFAULT_INPUTS,
       ...pickWhere<InputKey, string>(raw.inputs, INPUT_KEY_SET, isString),
     },
-    // Filtered by VALUE as well as by key, because this is the only gate that
-    // CAN repair one: `isDefined` alone let a hand-edited file put an
-    // arbitrary string where a mode belongs and it arrived intact at the
-    // engine's switch. The guard above deliberately does not do this job -
-    // rejecting a whole plan over one unrecognised word is a worse answer
-    // than replacing the word.
-    toggles: {
-      ...DEFAULT_TOGGLES,
-      ...(Object.fromEntries(
-        Object.entries(
-          pickWhere<string, unknown>(raw.toggles, TOGGLE_KEYS, isDefined),
-        ).filter(([key, val]) => isValidToggle(key, val)),
-      ) as Partial<TogglesState>),
-    },
+    toggles: normalizeToggles(raw.toggles),
     stock: {
       apiUrl:
         isString(stock.apiUrl) && stock.apiUrl !== ""

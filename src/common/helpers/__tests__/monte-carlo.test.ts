@@ -297,7 +297,7 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     });
   });
 
-  it("indexed guardrails move together in both engines", () => {
+  it("an indexed floor and ceiling move together in both engines", () => {
     expectParity({
       yearsOfGrowth: 12,
       inflationPct: 3,
@@ -318,6 +318,26 @@ describe("parity with InvestmentCalculator at zero volatility", () => {
     };
     expectParity(scenario, "nominal");
     expectParity(scenario, "real");
+  });
+
+  it("a share of the balance with a width, held and reset together", () => {
+    for (const spendingKeepsPace of [false, true]) {
+      expectParity({
+        yearsOfGrowth: 25.5,
+        projectedGain: 7,
+        inflationPct: 3,
+        annualFeePct: 0.5,
+        withdrawalStartYear: 2.5,
+        withdrawalTaxPct: 15,
+        spendingKeepsPace,
+        dynamicWithdrawal: {
+          ratePct: 9,
+          floor: 500,
+          ceiling: 4_000,
+          widthPct: 20,
+        },
+      });
+    }
   });
 
   it("dynamic withdrawals re-evaluated on the path's own balance", () => {
@@ -1756,7 +1776,7 @@ describe("both engines agree about tax and indexed spending", () => {
     );
   });
 
-  it("grosses a dynamic policy's guardrails, and only those, in both", () => {
+  it("grosses a dynamic policy's floor and ceiling, and only those, in both", () => {
     expectParity({
       initialAmount: 200_000,
       monthlyWithdrawal: 0,
@@ -1784,7 +1804,7 @@ describe("both engines agree about tax and indexed spending", () => {
 
   it("leaves a dynamic policy alone under indexed spending, in the simulation too", () => {
     // The deterministic engine has this test; the simulated one did not. The
-    // toggle governs the FIXED withdrawal alone - a policy's guardrails are
+    // toggle governs the FIXED withdrawal alone - a policy's limits are
     // already indexed and its rate leg scales with the balance - so the
     // simulated bands must be untouched by it.
     const policy = {

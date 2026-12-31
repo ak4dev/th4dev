@@ -31,7 +31,7 @@ const FEATURES: ReadonlyArray<{
       ],
       [
         "Target value",
-        "mark a goal and see the first year the plan reaches it. With fixed withdrawals, the app also works out the monthly amount that lands on it.",
+        "mark a goal and see the first year the plan reaches it. The Spending Guide can be asked to leave it behind.",
       ],
       ["Rollover", "move A's ending balance into B in the year A finishes."],
       [
@@ -44,8 +44,12 @@ const FEATURES: ReadonlyArray<{
     title: "Take money out",
     items: [
       [
-        "Dynamic Withdrawal",
-        "draw a percentage of the balance, reset each year and held between a floor and a ceiling.",
+        "Spending Guide",
+        "pick a chance of lasting and see the monthly withdrawal that has it, and the balances at which to cut or raise it.",
+      ],
+      [
+        "Share of balance",
+        "or let spending follow the market: a percentage of the balance, reviewed once a year between a floor and a ceiling.",
       ],
       [
         "Cashflows",
@@ -114,7 +118,7 @@ const STEPS: ReadonlyArray<string> = [
   "Enter Investment A's amount, expected return and number of years.",
   "Switch on Advanced for contributions, withdrawals, Investment B and the tools. Every switch has an info button that says what it changes.",
   "Switch on Inflated to see balances in today's dollars.",
-  "If the plan takes money out, read the notes above the chart, then switch on Monte Carlo to see the range around the line.",
+  "If the plan takes money out, read the notes above the chart, then switch on Monte Carlo to see the range around the line and Spending Guide to see what it can pay.",
 ];
 
 const OUTPUTS: ReadonlyArray<string> = [

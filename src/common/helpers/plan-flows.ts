@@ -29,7 +29,7 @@
  * ================================================== */
 
 import type { PlanCashflow, PlanInputs } from "../types/types";
-import { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
+import { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
 
 /** The parts of a plan its flows are read from */
 export type FlowPlan = Pick<
@@ -83,7 +83,7 @@ function datedFlows(plan: FlowPlan): { income: number[]; expense: number[] } {
     const [from, to] = activeMonths(flow, months);
     for (let month = from; month < to; month++) {
       by[month] += flow.indexed
-        ? flow.amount * guardrailIndex(plan.inflationPct, month)
+        ? flow.amount * priceIndex(plan.inflationPct, month)
         : flow.amount;
     }
   }
@@ -107,7 +107,7 @@ export function planFlows(plan: FlowPlan): PlanFlows {
       !withdrawing || plan.dynamicWithdrawal
         ? 0
         : spendingKeepsPace
-          ? plan.monthlyWithdrawal * guardrailIndex(inflationPct, month)
+          ? plan.monthlyWithdrawal * priceIndex(inflationPct, month)
           : plan.monthlyWithdrawal;
     const left = Math.max(0, income[month] - expense[month]);
     expense[month] = grossWithdrawal(

@@ -159,7 +159,8 @@ describe("generatePdfReport", () => {
   });
 
   it("wraps a value wider than its column instead of running off the page", async () => {
-    const long = "drawn nominal, held at the ceiling, guardrails indexed";
+    const long =
+      "drawn nominal, held at the ceiling, floor and ceiling indexed";
     doc.splitTextToSize.mockImplementation((text: string) =>
       text === long
         ? ["drawn nominal,", "held at the ceiling,", "etc"]
@@ -307,7 +308,7 @@ describe("pdf-report-data", () => {
 });
 
 describe("dynamicWithdrawalAssumptions", () => {
-  it("describes the policy as rate, floor and ceiling rows for the lane", () => {
+  it("describes the rule as rate, width, floor and ceiling rows for the lane", () => {
     expect(
       dynamicWithdrawalAssumptions("B", {
         ratePct: 4,
@@ -316,6 +317,7 @@ describe("dynamicWithdrawalAssumptions", () => {
       }),
     ).toEqual([
       { label: "Withdrawal Rate (B)", value: "4% of balance" },
+      { label: "Guardrail Width (B)", value: "0%, reset every year" },
       { label: "Withdrawal Floor (B)", value: "$1,500/mo" },
       { label: "Withdrawal Ceiling (B)", value: "$10,000/mo" },
     ]);

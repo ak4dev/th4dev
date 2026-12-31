@@ -71,7 +71,11 @@ import {
 import type { DisplayTrack, PlanInputs, ReturnModel } from "../types/types";
 import { bisect } from "./bisect";
 import { EarlyAccessLedger } from "./early-access";
-import { ruleWithdrawal, toMonths } from "./investment-growth-calculator";
+import {
+  isReviewMonth,
+  ruleWithdrawal,
+  toMonths,
+} from "./investment-growth-calculator";
 import { planFlows, type PlanFlows } from "./plan-flows";
 
 /* ---------- Types ---------- */
@@ -195,19 +199,21 @@ interface LumpSumInjection {
 
 interface SimOptions {
   injection?: LumpSumInjection;
-  /** Checkpoint months to record; defaults to this lane's own grid */
-  grid?: number[];
-  /**
-   * The generator this path's annual draws come from. Absent means "build
-   * one from `random`", which is what a lane simulated alone does; a paired
-   * run supplies one so that both lanes of a path read the same market.
-   */
-  draw?: ReturnDraw;
+  /** Checkpoint months to record */
+  grid: number[];
+  /** This path's market: one standardised draw a year, in order (see Markets) */
+  draws: readonly number[];
   /**
    * The plan's fixed and dated cash flows. Every path of a run has the same
    * ones, so a run works them out once and hands them to each.
    */
-  flows?: PlanFlows;
+  flows: PlanFlows;
+  /**
+   * Stop at the first failure. For a caller that only asks whether a run
+   * lasts: what follows cannot change the answer, and most of the runs it
+   * tries are of plans that fail within months.
+   */
+  untilDry?: boolean;
 }
 
 /**
@@ -237,6 +243,13 @@ interface SimPath {
    * line's own row naming the date it did.
    */
   ranOutAt?: number;
+  /**
+   * True when the run was asked for money and never held any from its first
+   * day to its last. By the rule both engines share it has not run out, having
+   * had nothing to run out of; but it has not paid anybody either, and a caller
+   * asking what a plan can bear has to tell the two apart.
+   */
+  emptyHanded: boolean;
 }
 
 /* ---------- RNG ---------- */
@@ -446,7 +459,7 @@ interface MarketTape {
  * the model's effect.
  *
  * The state is per PATH, which is why this is a factory and not a module
- * variable: simulateOnce is called in a loop over one shared stream, and a
+ * variable: paths are drawn in a loop over one shared stream, and a
  * hoisted regime would let each path inherit the previous path's ending
  * state. Two LANES of the same path are the deliberate exception and are not
  * that bug: see simulatePair.
@@ -767,6 +780,121 @@ export function pairedReturnDraws(
   };
 }
 
+/* --- the markets a whole run lives through --- */
+
+/**
+ * Every run's standardised annual draws, for each lane, in the order a
+ * simulation uses them.
+ *
+ * They are drawn BEFORE anything is simulated, because nothing about them
+ * depends on the plan's money: a year costs the stream the same whether the
+ * account is full or empty. That is what lets a question be put to the same
+ * markets again with a different plan. "The most that nine runs in ten can
+ * bear" only has one answer while the ten runs stay the same ten.
+ */
+export interface Markets {
+  a: number[][];
+  b: number[][];
+}
+
+/** Draws one path of a lane takes: one a year, a trailing part-year included */
+const yearsDrawn = ({ yearsOfGrowth }: MonteCarloParams): number =>
+  Math.ceil(Math.max(0, toMonths(yearsOfGrowth)) / MONTHS_PER_YEAR);
+
+const take = (draw: ReturnDraw, count: number): number[] => {
+  const draws: number[] = [];
+  for (let i = 0; i < count; i++) draws.push(draw());
+  return draws;
+};
+
+/** One lane's markets, in a market of its own */
+const laneMarkets = (params: MonteCarloParams, random: Random): number[][] =>
+  Array.from({ length: params.simCount }, () =>
+    take(
+      returnDraw(params.returnModel ?? "normal", random),
+      yearsDrawn(params),
+    ),
+  );
+
+/**
+ * Two accounts in ONE market, path for path.
+ *
+ * Lane A leads and lane B follows, and the asymmetry is only in the code: the
+ * pair's joint distribution is the same either way round, because a
+ * correlation is symmetric and both lanes end up with the same marginal. What
+ * the asymmetry buys is that lane A reads the seeded stream in exactly the
+ * order and quantity a lane simulated ALONE reads it, so leg A's percentiles,
+ * leg A's ruin share and the balance a rollover rolls are bit-identical to a
+ * lone run of A. Half of what a correlation changes is therefore provably
+ * nothing, which is what makes the rest of it auditable.
+ *
+ * A's draws come first and then B's, in full passes. The tapes are what carry
+ * A's market across to B: one per path, holding at most that path's years.
+ *
+ * Two lanes on DIFFERENT return models are NOT paired. There is no calibrated
+ * correlation between a Gaussian year and a clustered one, and forcing the
+ * one there is would break a marginal: a "clustered" follower reading a
+ * "normal" leader's tape would take a fold of `half` that is not a standard
+ * normal, and lose its own skew. The app cannot produce the case - one toggle
+ * drives both lanes - so this branch exists to say what happens if it ever
+ * does: B draws its own independent market, exactly as it did before lanes
+ * were coupled.
+ */
+function pairedMarkets(
+  paramsA: MonteCarloParams,
+  paramsB: MonteCarloParams,
+  random: Random,
+): Markets {
+  const model = paramsA.returnModel ?? "normal";
+  const modelB = paramsB.returnModel ?? "normal";
+  const latent = latentCorrelation(model);
+  const tapes: MarketTape[] = [];
+  const a = Array.from({ length: paramsA.simCount }, () => {
+    const tape = startTape(model, random);
+    tapes.push(tape);
+    return take(leadingDraw(model, random, tape), yearsDrawn(paramsA));
+  });
+  const b = tapes.map((tape) =>
+    take(
+      modelB === model
+        ? followingDraw(model, random, tape, latent)
+        : returnDraw(modelB, random),
+      yearsDrawn(paramsB),
+    ),
+  );
+  return { a, b };
+}
+
+/** Two lanes off ONE stream, one after the other, in unrelated markets */
+function separateMarkets(
+  paramsA: MonteCarloParams,
+  paramsB: MonteCarloParams,
+  random: Random,
+): Markets {
+  // Locals, not properties of the literal: A reads the stream first
+  const a = laneMarkets(paramsA, random);
+  const b = laneMarkets(paramsB, random);
+  return { a, b };
+}
+
+/**
+ * The markets a simulation of these two lanes lives through, the very ones its
+ * bands are drawn from.
+ *
+ * @param paired - Whether the lanes share a market, as they do in every mode
+ *   that adds them up; individual mode is the one where they do not
+ */
+export const drawMarkets = (
+  paramsA: MonteCarloParams,
+  paramsB: MonteCarloParams,
+  paired: boolean,
+): Markets =>
+  (paired ? pairedMarkets : separateMarkets)(
+    paramsA,
+    paramsB,
+    makeRandom(paramsA.seed ?? paramsB.seed),
+  );
+
 /* ---------- Checkpoint grid ---------- */
 
 /**
@@ -803,19 +931,13 @@ const sharedGrid = (a: MonteCarloParams, b: MonteCarloParams): number[] =>
 
 /**
  * Simulates one randomised path month-by-month, recording a checkpoint at
- * every month in `grid` (its own grid by default). Grid months beyond this
- * lane's horizon repeat its final value, so a shorter lane contributes a
- * constant to a longer portfolio instead of ending the series early.
+ * every month in `grid`. Grid months beyond this lane's horizon repeat its
+ * final value, so a shorter lane contributes a constant to a longer portfolio
+ * instead of ending the series early.
  */
 function simulateOnce(
   params: MonteCarloParams,
-  random: Random,
-  {
-    injection,
-    grid = checkpointMonths(params.yearsOfGrowth),
-    draw: pairedDraw,
-    flows = planFlows(params),
-  }: SimOptions = {},
+  { injection, grid, draws, flows, untilDry = false }: SimOptions,
 ): SimPath {
   const {
     initialAmount,
@@ -827,7 +949,6 @@ function simulateOnce(
     annualFeePct = 0,
     volatility,
     dynamicWithdrawal,
-    returnModel = "normal",
   } = params;
 
   const totalMonths = Math.max(0, toMonths(yearsOfGrowth));
@@ -837,6 +958,7 @@ function simulateOnce(
   // rollover after the month that completes injection.month months. What goes
   // out, and when, is in `flows`, the same for both engines.
   const contributionEndMonth = toMonths(contributionStopYear ?? yearsOfGrowth);
+  const withdrawalStartMonth = toMonths(params.withdrawalStartYear);
   const monthlyFeeRate = annualFeePct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
   // Fisher deflator (1 + i)^-t, not (1 - i)^t; the minus sign belongs to the
   // exponent, so a zero rate leaves every checkpoint untouched
@@ -846,19 +968,14 @@ function simulateOnce(
   // The two halves of InvestmentCalculator's own depletion rule: a run has run
   // out when it asked for money it did not have, having once had some
   let hasHeldBalance = false;
+  let askedInVain = false;
   let ranOutAt: number | undefined;
-  // Per path, like the draw below: how much is reachable depends on what this
-  // path has already paid out
+  // Per path: how much is reachable depends on what this one has already paid
   const earlyAccess = params.earlyAccess
     ? new EarlyAccessLedger(params)
     : undefined;
   let monthlyRate = 0;
   let dynamicMonthly = 0;
-  // Per PATH, never hoisted: a clustered draw carries a regime that must
-  // start fresh - and start stationary - for every simulated life. A paired
-  // run hands its own generator in, so the two lanes of one path can read one
-  // market; a lone lane builds its own here and reads nothing else.
-  const draw = pairedDraw ?? returnDraw(returnModel, random);
 
   const injectIfDue = (monthsDone: number) => {
     if (injection && monthsDone === injection.month) {
@@ -895,9 +1012,8 @@ function simulateOnce(
     // held for k months moves the log balance by k*X/1200, so its standard
     // deviation is k*sigma/1200 where a k-month slice should carry
     // sqrt(k/12)*sigma/100; equating the two gives the sqrt(12/k) factor
-    // below. The drift is already pro-rated correctly by k, and this consumes
-    // no extra randomness, so every seeded stream and every whole-year chunk
-    // (the only kind an integer horizon has) is unchanged.
+    // below. The drift is already pro-rated correctly by k, and a whole-year
+    // chunk, the only kind an integer horizon has, is unchanged.
     if (month % MONTHS_PER_YEAR === 0) {
       const chunk = Math.min(MONTHS_PER_YEAR, totalMonths - month);
       // The whole standardised deviate is multiplied by volatility, so a
@@ -905,7 +1021,10 @@ function simulateOnce(
       // model - which is what the parity suite against the deterministic
       // engine measures. A model that added anything outside this multiplier
       // would survive at sigma 12 and break every one of those tests at 0.
-      const shock = volatility * Math.sqrt(MONTHS_PER_YEAR / chunk) * draw();
+      const shock =
+        volatility *
+        Math.sqrt(MONTHS_PER_YEAR / chunk) *
+        draws[month / MONTHS_PER_YEAR];
       monthlyRate =
         (projectedGain + shock) / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
     }
@@ -914,7 +1033,7 @@ function simulateOnce(
     // balance at the start of every withdrawal year. Everything here is
     // already grossed for tax, BEFORE the cap below, so the balance floors at
     // zero instead of going negative paying a tax it cannot afford.
-    if (dynamicWithdrawal) {
+    if (dynamicWithdrawal && isReviewMonth(month, withdrawalStartMonth)) {
       dynamicMonthly = ruleWithdrawal(
         dynamicWithdrawal,
         params,
@@ -936,8 +1055,12 @@ function simulateOnce(
     nominal -= Math.min(requested, Math.max(0, nominal));
     if (nominal <= 0) {
       nominal = 0;
-      if (requested + (early?.requested ?? 0) > 0 && hasHeldBalance) {
-        ranOutAt ??= month;
+      if (requested + (early?.requested ?? 0) > 0) {
+        askedInVain = true;
+        if (hasHeldBalance) {
+          ranOutAt ??= month;
+          if (untilDry) break;
+        }
       }
     }
 
@@ -969,18 +1092,22 @@ function simulateOnce(
     next++;
   }
 
-  return { nominal: nominalTrack, real: realTrack, ranOutAt };
+  return {
+    nominal: nominalTrack,
+    real: realTrack,
+    ranOutAt,
+    emptyHanded: askedInVain && !hasHeldBalance && nominal <= 0,
+  };
 }
 
+/** Puts one lane through its markets, a path for each */
 function simulatePaths(
   params: MonteCarloParams,
-  random: Random,
-  options?: SimOptions,
+  markets: number[][],
+  grid = checkpointMonths(params.yearsOfGrowth),
 ): SimPath[] {
   const flows = planFlows(params);
-  return Array.from({ length: params.simCount }, () =>
-    simulateOnce(params, random, { ...options, flows }),
-  );
+  return markets.map((draws) => simulateOnce(params, { grid, draws, flows }));
 }
 
 /** Picks the track a view is drawing off paths that always carry both */
@@ -1019,7 +1146,8 @@ export function simulateAll(
   params: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): number[][] {
-  return tracked(simulatePaths(params, makeRandom(params.seed)), track);
+  const markets = laneMarkets(params, makeRandom(params.seed));
+  return tracked(simulatePaths(params, markets), track);
 }
 
 /**
@@ -1163,55 +1291,22 @@ const withLegRuin = (
     legDepletion: { a: ruin.perLeg[0][i], b: ruin.perLeg[1][i] },
   }));
 
-/**
- * Simulates BOTH lanes of a pair, path for path, on one market.
- *
- * Lane A leads and lane B follows, and the asymmetry is only in the code: the
- * pair's joint distribution is the same either way round, because a
- * correlation is symmetric and both lanes end up with the same marginal. What
- * the asymmetry buys is that lane A reads the seeded stream in exactly the
- * order and quantity a lane simulated ALONE reads it, so leg A's percentiles,
- * leg A's ruin share and the balance a rollover rolls are bit-identical to a
- * lone run of A. Half of what a correlation changes is therefore provably
- * nothing, which is what makes the rest of it auditable.
- *
- * Both lanes are simulated in full passes, A then B, exactly as before. The
- * tapes are what carry A's market across to B, and they are the only new
- * state: one per path, holding at most that path's years.
- *
- * Two lanes on DIFFERENT return models are NOT paired. There is no calibrated
- * correlation between a Gaussian year and a clustered one, and forcing the
- * one there is would break a marginal: a "clustered" follower reading a
- * "normal" leader's tape would take a fold of `half` that is not a standard
- * normal, and lose its own skew. The app cannot produce the case - one toggle
- * drives both lanes - so this branch exists to say what happens if it ever
- * does: B draws its own independent market, exactly as it did before this
- * function existed.
- */
+/** Simulates BOTH lanes of a pair, path for path, on one market (pairedMarkets) */
 function simulatePair(
   paramsA: MonteCarloParams,
   paramsB: MonteCarloParams,
-  random: Random,
   grid: number[],
   injectionFor?: (pathA: SimPath) => LumpSumInjection | undefined,
 ): { pathsA: SimPath[]; pathsB: SimPath[] } {
-  const model = paramsA.returnModel ?? "normal";
-  const paired = (paramsB.returnModel ?? "normal") === model;
-  const latent = latentCorrelation(model);
-  const tapes: MarketTape[] = [];
-  const pathsA = Array.from({ length: paramsA.simCount }, () => {
-    const tape = startTape(model, random);
-    tapes.push(tape);
-    return simulateOnce(paramsA, random, {
-      grid,
-      draw: leadingDraw(model, random, tape),
-    });
-  });
+  const markets = drawMarkets(paramsA, paramsB, true);
+  const pathsA = simulatePaths(paramsA, markets.a, grid);
+  const flows = planFlows(paramsB);
   const pathsB = pathsA.map((pathA, i) =>
-    simulateOnce({ ...paramsB, simCount: paramsA.simCount }, random, {
+    simulateOnce(paramsB, {
       grid,
+      flows,
       injection: injectionFor?.(pathA),
-      draw: paired ? followingDraw(model, random, tapes[i], latent) : undefined,
+      draws: markets.b[i],
     }),
   );
   return { pathsA, pathsB };
@@ -1235,9 +1330,8 @@ export function runCombinedSimulation(
   paramsB: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): PercentileBand[] {
-  const random = makeRandom(paramsA.seed ?? paramsB.seed);
   const grid = sharedGrid(paramsA, paramsB);
-  const { pathsA, pathsB } = simulatePair(paramsA, paramsB, random, grid);
+  const { pathsA, pathsB } = simulatePair(paramsA, paramsB, grid);
   const legA = pathsA.map((p) => p[track]);
   const legB = pathsB.map((p) => p[track]);
   const bands = computeBands(
@@ -1272,14 +1366,44 @@ export function runIndividualSimulations(
   paramsB: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): { a: PercentileBand[]; b: PercentileBand[] } {
-  const random = makeRandom(paramsA.seed ?? paramsB.seed);
-  const gridA = checkpointMonths(paramsA.yearsOfGrowth);
-  const gridB = checkpointMonths(paramsB.yearsOfGrowth);
-  const pathsA = simulatePaths(paramsA, random, { grid: gridA });
-  const pathsB = simulatePaths(paramsB, random, { grid: gridB });
+  const markets = drawMarkets(paramsA, paramsB, false);
+  const bands = (params: MonteCarloParams, draws: number[][]) => {
+    const grid = checkpointMonths(params.yearsOfGrowth);
+    return bandsOf(simulatePaths(params, draws, grid), grid, track);
+  };
+  return { a: bands(paramsA, markets.a), b: bands(paramsB, markets.b) };
+}
+
+/** What a question about one run of a lane needs besides the plan */
+interface RunOptions {
+  /** The run's market, out of drawMarkets */
+  draws: readonly number[];
+  flows: PlanFlows;
+  /** Nominal balance arriving from the other lane, and the month it does */
+  roll?: { month: number; amount: number };
+  /** Go on to the end after a failure, for a caller that needs the ending */
+  toTheEnd?: boolean;
+}
+
+/**
+ * Puts one lane through one market and says how it came out: whether it paid
+ * everything it was asked for, and what it holds at its horizon. The ending
+ * means nothing for a run that failed, unless it was asked to go on.
+ */
+export function runThrough(
+  params: MonteCarloParams,
+  { draws, flows, roll, toTheEnd = false }: RunOptions,
+): { paid: boolean; ending: number } {
+  const path = simulateOnce(params, {
+    grid: [Math.max(0, toMonths(params.yearsOfGrowth))],
+    draws,
+    injection: roll,
+    flows,
+    untilDry: !toTheEnd,
+  });
   return {
-    a: bandsOf(pathsA, gridA, track),
-    b: bandsOf(pathsB, gridB, track),
+    paid: path.ranOutAt === undefined && !path.emptyHanded,
+    ending: path.nominal[0],
   };
 }
 
@@ -1300,7 +1424,6 @@ export function runRolloverSimulation(
   paramsB: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): PercentileBand[] {
-  const random = makeRandom(paramsA.seed ?? paramsB.seed);
   const grid = sharedGrid(paramsA, paramsB);
   const rolloverMonth = Math.max(0, toMonths(paramsA.yearsOfGrowth));
   const fires = rolloverMonth <= Math.max(0, toMonths(paramsB.yearsOfGrowth));
@@ -1308,7 +1431,6 @@ export function runRolloverSimulation(
   const { pathsA, pathsB } = simulatePair(
     paramsA,
     paramsB,
-    random,
     grid,
     // A is sampled on the shared grid, so its last entry is its horizon
     // value carried forward: the balance at the rollover month itself
@@ -1343,9 +1465,7 @@ export function runMonteCarloSimulation(
   params: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): PercentileBand[] {
-  return bandsOf(
-    simulatePaths(params, makeRandom(params.seed)),
-    checkpointMonths(params.yearsOfGrowth),
-    track,
-  );
+  const grid = checkpointMonths(params.yearsOfGrowth);
+  const markets = laneMarkets(params, makeRandom(params.seed));
+  return bandsOf(simulatePaths(params, markets, grid), grid, track);
 }

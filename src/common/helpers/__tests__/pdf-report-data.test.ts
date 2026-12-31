@@ -14,12 +14,20 @@
 import { describe, it, expect } from "vitest";
 import {
   dynamicWithdrawalAssumptions,
+  guideMetrics,
   planAssumptions,
   type AssumptionLane,
 } from "../pdf-report-data";
 import { laneCashflows, type Cashflow } from "../cashflow-manager";
-import { DEFAULT_SLIDERS, DEFAULT_TOGGLES } from "../state-manager";
-import type { PlanInputs, TogglesState } from "../../types/types";
+import { buildLanes } from "../lane-model";
+import { toMcParams } from "../lane-monte-carlo";
+import { guideInput, spendingGuide } from "../spending-guide";
+import {
+  DEFAULT_INPUTS,
+  DEFAULT_SLIDERS,
+  DEFAULT_TOGGLES,
+} from "../state-manager";
+import type { PlanInputs, SliderValues, TogglesState } from "../../types/types";
 
 const plan = (o: Partial<PlanInputs> = {}): PlanInputs => ({
   initialAmount: 250_000,
@@ -351,18 +359,124 @@ describe("planAssumptions", () => {
   });
 });
 
+describe("the Spending Guide in the report", () => {
+  const built = (
+    toggles: Partial<TogglesState> = {},
+    sliders: Partial<SliderValues> = {},
+  ) => {
+    const t = {
+      ...DEFAULT_TOGGLES,
+      advanced: true,
+      spendingGuide: true,
+      ...toggles,
+    };
+    const lanes = buildLanes(
+      {
+        sliders: {
+          ...DEFAULT_SLIDERS,
+          projectedGainA: 7,
+          monthlyWithdrawalA: 3_000,
+          ...sliders,
+        },
+        inputs: { ...DEFAULT_INPUTS, currentAmountA: "1000000" },
+        toggles: t,
+      },
+      new Date(2026, 0, 15),
+    );
+    const mc = { volatility: 18, seed: 3, returnModel: "clustered" } as const;
+    const input = guideInput(
+      lanes,
+      {
+        a: { ...toMcParams(lanes.A, mc), simCount: 200 },
+        b: { ...toMcParams(lanes.B, mc), simCount: 200 },
+      },
+      t,
+      { target: 90, cut: 80, raise: 95 },
+    );
+    const latest = input && { input, answer: spendingGuide(input) };
+    return Object.fromEntries(
+      guideMetrics([lanes.A, lanes.B], latest).map((r) => [r.label, r.value]),
+    );
+  };
+
+  it("carries what the screen says in sentences", () => {
+    const r = built();
+    expect(r["(A) Chance of Lasting"]).toMatch(
+      /^\d\d%: \$3,000 a month lasts to the end of its 30 years in that share of simulated markets$/,
+    );
+    expect(r["(A) Largest Withdrawal"]).toMatch(
+      /^\$[\d,]+ a month lasts to the end of its 30 years in 90% of simulated markets$/,
+    );
+    // A lane that takes nothing out has a withdrawal it could, and no lines
+    expect(r["(B) Largest Withdrawal"]).toBeDefined();
+    expect(r["(B) Chance of Lasting"]).toBeUndefined();
+    expect(r["(B) Cut Below"]).toBeUndefined();
+  });
+
+  it("says when the chance is of more than not running out", () => {
+    // Beside "Chance of Running Out" the two would otherwise not add up
+    const leaving = built({}, { targetValueA: 250_000 });
+    expect(leaving["(A) Chance of Lasting"]).toContain(
+      "lasts to the end of its 30 years and leaves $250,000 in",
+    );
+    expect(leaving["(A) Largest Withdrawal"]).toContain("leaves $250,000");
+    const rolled = built({ rollover: true }, { yearsOfGrowthA: 10 });
+    expect(rolled["(A) Chance of Lasting"]).toContain(
+      "lasts until it rolls into B, with B lasting after it, in",
+    );
+  });
+
+  it("carries a rule's own lines, which need no simulation", () => {
+    const rule = { dynamicWithdrawal: true };
+    const sliders = { withdrawalRateA: 6, guardrailWidthA: 20 };
+    expect(built(rule, { ...sliders, withdrawalRateB: 0 })).toEqual({
+      "(A) Cut Below": "About $833,000 at the first review, to about $4,170/mo",
+      "(A) Raise Above":
+        "About $1,250,000 at the first review, to about $6,250/mo",
+    });
+  });
+
+  it("states the chances asked for, and the markets they were counted in", () => {
+    const r = rows({ advanced: true, spendingGuide: true }, [
+      lane("A"),
+      lane("B"),
+    ]);
+    expect(r["Spending Guide"]).toBe(
+      "90% chance of lasting and of leaving any target value; cut below 80%, raise above 95%",
+    );
+    // No cone, but a chance that cannot be reproduced without these
+    expect(r["Volatility (A)"]).toBe("18% (sigma)");
+    expect(r["Return Model"]).toBeDefined();
+    expect(r["Account Correlation"]).toBeDefined();
+    expect(r["Not Modelled"]).toBe("fees, withdrawal tax");
+    // A rule simulates nothing, so the report claims nothing about markets
+    const rule = rows({
+      advanced: true,
+      spendingGuide: true,
+      dynamicWithdrawal: true,
+    });
+    expect(rule["Spending Guide"]).toBeUndefined();
+    expect(rule["Volatility (A)"]).toBeUndefined();
+    expect(rule["Not Modelled"]).toContain("Monte Carlo");
+  });
+});
+
 describe("dynamicWithdrawalAssumptions", () => {
   const policy = { ratePct: 4, floor: 1000, ceiling: 3000 };
 
-  it("prints the guardrails as entered when nothing is taxed", () => {
+  it("prints the floor and the ceiling as entered when nothing is taxed", () => {
     expect(dynamicWithdrawalAssumptions("A", policy)).toEqual([
       { label: "Withdrawal Rate (A)", value: "4% of balance" },
+      { label: "Guardrail Width (A)", value: "0%, reset every year" },
       { label: "Withdrawal Floor (A)", value: "$1,000/mo" },
       { label: "Withdrawal Ceiling (A)", value: "$3,000/mo" },
     ]);
+    expect(
+      dynamicWithdrawalAssumptions("A", { ...policy, widthPct: 20 })[1].value,
+    ).toBe("20%, reviewed yearly");
   });
 
-  it("says which figure a guardrail is once a tax makes them differ", () => {
+  it("says which figure a limit is once a tax makes them differ", () => {
     // The clamp the engine applies is the printed figure divided by (1 - t),
     // so the Key Metrics range legitimately exceeds the stated ceiling by a
     // third. A reader with only the PDF would otherwise conclude the draw was
@@ -370,7 +484,7 @@ describe("dynamicWithdrawalAssumptions", () => {
     // directions. The RATE needs no qualifier: it is deliberately not grossed.
     const taxed = dynamicWithdrawalAssumptions("A", policy, 25);
     expect(taxed[0].value).toBe("4% of balance");
-    expect(taxed[1].value).toBe("$1,000/mo spendable ($1,333/mo drawn)");
-    expect(taxed[2].value).toBe("$3,000/mo spendable ($4,000/mo drawn)");
+    expect(taxed[2].value).toBe("$1,000/mo spendable ($1,333/mo drawn)");
+    expect(taxed[3].value).toBe("$3,000/mo spendable ($4,000/mo drawn)");
   });
 });

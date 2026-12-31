@@ -19,6 +19,9 @@ import type {
   TogglesState,
 } from "../types/types";
 import {
+  DEFAULT_GUIDE_CUT,
+  DEFAULT_GUIDE_RAISE,
+  DEFAULT_GUIDE_TARGET,
   DEFAULT_SEPP_RATE,
   DEFAULT_VOLATILITY,
   MONTHS_PER_YEAR,
@@ -26,8 +29,18 @@ import {
   laneKey,
 } from "../constants/app-constants";
 import type { LaneId } from "../constants/app-constants";
-import { formatCurrency } from "./format";
+import { formatAbout, formatChance, formatCurrency } from "./format";
+import type { Lane } from "./lane-model";
 import { LANE_CORRELATION } from "./monte-carlo";
+import {
+  describeLasting,
+  describeMost,
+  guideSimulates,
+  ruleGuide,
+  usedChances,
+  type Guide,
+  type GuideInput,
+} from "./spending-guide";
 
 /* ---------- Types ---------- */
 
@@ -38,8 +51,7 @@ export interface PdfKeyValue {
 
 /**
  * What planAssumptions needs of a lane, which is strictly less than a Lane:
- * naming the three fields keeps this module free of lane-model and lets a
- * test state a plan rather than build one.
+ * naming the fields lets a test state a plan rather than build one.
  */
 export interface AssumptionLane {
   id: LaneId;
@@ -73,7 +85,7 @@ export interface AssumptionLane {
 /**
  * Assumption rows describing a lane's dynamic withdrawal policy.
  *
- * The guardrails are printed as entered, which under a withdrawal tax means
+ * The floor and the ceiling are printed as entered, which under a tax means
  * they are SPENDABLE figures while the clamp the plan applies is each of them
  * divided by (1 - t). Saying so matters because the Key Metrics section of the
  * same report prints the drawn range, which at a 25% rate legitimately exceeds
@@ -89,7 +101,7 @@ export function dynamicWithdrawalAssumptions(
   policy: DynamicWithdrawal,
   taxPct = 0,
 ): PdfKeyValue[] {
-  const guardrail = (amount: number) =>
+  const limit = (amount: number) =>
     taxPct > 0
       ? `${formatCurrency(amount)}/mo spendable (${formatCurrency(amount / (1 - taxPct / PERCENTAGE_DIVISOR))}/mo drawn)`
       : `${formatCurrency(amount)}/mo`;
@@ -98,13 +110,21 @@ export function dynamicWithdrawalAssumptions(
       label: `Withdrawal Rate (${lane})`,
       value: `${policy.ratePct}% of balance`,
     },
+    // Always, not only when there is one: with no width the report would read
+    // the same for two plans that spend quite differently
+    {
+      label: `Guardrail Width (${lane})`,
+      value: policy.widthPct
+        ? `${policy.widthPct}%, reviewed yearly`
+        : "0%, reset every year",
+    },
     {
       label: `Withdrawal Floor (${lane})`,
-      value: guardrail(policy.floor),
+      value: limit(policy.floor),
     },
     {
       label: `Withdrawal Ceiling (${lane})`,
-      value: guardrail(policy.ceiling),
+      value: limit(policy.ceiling),
     },
   ];
 }
@@ -217,7 +237,85 @@ const notModelled = (toggles: TogglesState): string[] =>
     ] as const
   )
     .filter(([key]) => !toggles[key])
+    // The guide's figures come from the same simulation, cone or no cone
+    .filter(([key]) => key !== "monteCarlo" || !guideSimulates(toggles))
     .map(([, name]) => name);
+
+/**
+ * The Spending Guide's answers, as rows of the report. On screen they are
+ * sentences beside the buttons that act on them (see SpendingGuidePanel), so
+ * the info panel does not repeat them; a report on its own has to carry them.
+ *
+ * @param latest - The guide with the question it answered, or null when the
+ *   rule answers for itself or the tool is off
+ */
+export function guideMetrics(
+  lanes: readonly Lane[],
+  latest: { input: GuideInput; answer: Guide } | null,
+): PdfKeyValue[] {
+  const line = (label: string, when: string, to: number): PdfKeyValue => ({
+    label,
+    value: `${when}, to about ${formatAbout(to)}/mo`,
+  });
+  return lanes.flatMap((lane) => {
+    const { id, plan } = lane;
+    if (plan.dynamicWithdrawal) {
+      const { cut, raise } = ruleGuide(lane) ?? {};
+      const at = (balance: number) =>
+        `About ${formatAbout(balance)} at the first review`;
+      return [
+        ...(cut
+          ? [line(`(${id}) Cut Below`, at(cut.balance), cut.withdrawal)]
+          : []),
+        ...(raise
+          ? [line(`(${id}) Raise Above`, at(raise.balance), raise.withdrawal)]
+          : []),
+      ];
+    }
+    const guide = latest?.answer[id];
+    if (!latest || !guide) return [];
+    const { input } = latest;
+    const now = (id === "A" ? input.a : input.b).monthlyWithdrawal;
+    const at = (balance: number) => `About ${formatAbout(balance)} today`;
+    const lasts = describeLasting(lane, input);
+    const inTarget = `in ${input.chances.target}% of simulated markets`;
+    return [
+      ...(now > 0
+        ? [
+            {
+              label: `(${id}) Chance of Lasting`,
+              value: `${formatChance(guide.chance)}: ${formatCurrency(now)} a month ${lasts} in that share of simulated markets`,
+            },
+          ]
+        : []),
+      {
+        label: `(${id}) Largest Withdrawal`,
+        value:
+          guide.withdrawal === undefined
+            ? `None: even $0 does not ${describeLasting(lane, input, "")} ${inTarget}`
+            : `${describeMost(guide.withdrawal)} a month ${lasts} ${inTarget}`,
+      },
+      ...(guide.cut
+        ? [
+            line(
+              `(${id}) Cut Below`,
+              at(guide.cut.balance),
+              guide.cut.withdrawal,
+            ),
+          ]
+        : []),
+      ...(guide.raise
+        ? [
+            line(
+              `(${id}) Raise Above`,
+              at(guide.raise.balance),
+              guide.raise.withdrawal,
+            ),
+          ]
+        : []),
+    ];
+  });
+}
 
 /**
  * Every Assumptions row of a PDF report: what the plan was, per lane, plus
@@ -242,6 +340,14 @@ export function planAssumptions(
   sliders: SliderValues,
 ): PdfKeyValue[] {
   const on = (key: keyof FeatureToggles) => toggles.advanced && toggles[key];
+  // The markets behind a chance of lasting are assumptions like those behind a
+  // cone, whichever of the two tools asked for them
+  const simulated = on("monteCarlo") || guideSimulates(toggles);
+  const chances = usedChances({
+    target: sliders.guideTarget ?? DEFAULT_GUIDE_TARGET,
+    cut: sliders.guideCut ?? DEFAULT_GUIDE_CUT,
+    raise: sliders.guideRaise ?? DEFAULT_GUIDE_RAISE,
+  });
   const laneRows = (l: AssumptionLane): PdfKeyValue[] => {
     const { id, plan: p } = l;
     return [
@@ -326,7 +432,7 @@ export function planAssumptions(
             },
           ]
         : []),
-      ...(on("monteCarlo")
+      ...(simulated
         ? [
             {
               // Spelled out, not "\u03c3": the report is set in one of the PDF
@@ -399,7 +505,17 @@ export function planAssumptions(
           },
         ]
       : []),
-    ...(on("monteCarlo")
+    // What "lasting" is asked to mean, or the chances in the metrics below
+    // cannot be read. A goal is part of it: see spending-guide.ts.
+    ...(guideSimulates(toggles)
+      ? [
+          {
+            label: "Spending Guide",
+            value: `${chances.target}% chance of lasting and of leaving any target value; cut below ${chances.cut}%, raise above ${chances.raise}%`,
+          },
+        ]
+      : []),
+    ...(simulated
       ? [
           {
             label: "Return Model",
@@ -430,7 +546,7 @@ export function planAssumptions(
     // on the Monte Carlo MODE, even though individual mode never sums the two
     // and the number does no work there. This block lists settings in force,
     // not the quantities they happen to bite on; that is why Fees prints "0%".
-    ...(on("monteCarlo") && lanes.length > 1
+    ...(simulated && lanes.length > 1
       ? [
           {
             label: "Account Correlation",

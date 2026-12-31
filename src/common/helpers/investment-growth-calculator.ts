@@ -17,9 +17,9 @@ import {
 } from "../constants/app-constants";
 import { EarlyAccessLedger } from "./early-access";
 import { planFlows, type FlowPlan, type PlanFlows } from "./plan-flows";
-import { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
+import { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
 
-export { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
+export { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
 
 /**
  * The plan's clock: today at local midnight.
@@ -37,39 +37,59 @@ export { grossWithdrawal, guardrailIndex, toMonths } from "./plan-time";
  */
 export const planAnchor = (): Date => startOfDay(new Date());
 
+/** What a review of a share-of-balance rule takes into account besides the balance */
+export interface ReviewContext {
+  /** Prices since today, for the floor and the ceiling (see priceIndex) */
+  index?: number;
+  /** Effective tax on the withdrawal, as a percentage */
+  taxPct?: number;
+  /** Dated income there is to live on besides, that month */
+  income?: number;
+  /** What was drawn a month until now; absent at the first review */
+  inForce?: number;
+}
+
 /**
- * Monthly amount for one dynamic-withdrawal year: ratePct% of the balance,
- * spread over 12 months and clamped to the guardrails (the floor wins when it
- * exceeds the ceiling). The figure returned is what leaves the PORTFOLIO.
+ * Monthly amount for one year of a share-of-balance rule: ratePct% of the
+ * balance, spread over 12 months and held between the floor and the ceiling
+ * (the floor wins when it exceeds the ceiling). The figure returned is what
+ * leaves the PORTFOLIO.
  *
- * The guardrails are entered in today's dollars, so `index` scales them to the
- * month being evaluated (see guardrailIndex). It defaults to 1, which leaves
- * the pure nominal clamp callers without inflation already rely on.
+ * With a `widthPct` the amount already in force is left alone while it stands
+ * within that much of the share, and reset to the share once it does not.
+ * Those two edges are the rule's guardrails. At a width of 0 there is nothing
+ * within it but the share itself, so the amount is reset every year.
  *
- * `taxPct` grosses up the two GUARDRAILS and deliberately not the rate. A
- * floor is a statement about groceries - "I must be able to spend $2,000 a
+ * The floor and the ceiling are entered in today's dollars, so `index` scales
+ * them to the month being reviewed.
+ *
+ * `taxPct` grosses up the floor and the ceiling and deliberately not the rate.
+ * A floor is a statement about groceries - "I must be able to spend $2,000 a
  * month" - so it is a spendable quantity, and it already carries the same
  * treatment for inflation. The rate is not: "4% of the balance" is a portfolio
  * draw with a fixed meaning outside this app, and silently turning a 4% policy
  * into a 5.3% one at a 25% tax rate would falsify the very row the PDF prints
- * ("Withdrawal Rate (A): 4% of balance"). Grossing both guardrails by the same
- * factor is also what preserves the floor-beats-ceiling tie-break below, which
- * a one-sided gross-up would invert.
+ * ("Withdrawal Rate (A): 4% of balance"). Grossing both by the same factor is
+ * also what preserves the floor-beats-ceiling tie-break below, which a
+ * one-sided gross-up would invert.
  *
- * `income` is what else there is to live on that month. It counts towards both
- * guardrails, so a pension takes over the part of the floor it covers and
- * brings the ceiling closer; the rate leg is the account's own and ignores it.
+ * `income` counts towards both, so a pension takes over the part of the floor
+ * it covers and brings the ceiling closer; the share is the account's own and
+ * ignores it.
  */
 export function dynamicMonthlyWithdrawal(
   balance: number,
-  { ratePct, floor, ceiling }: DynamicWithdrawal,
-  index = 1,
-  taxPct = 0,
-  income = 0,
+  { ratePct, floor, ceiling, widthPct = 0 }: DynamicWithdrawal,
+  { index = 1, taxPct = 0, income = 0, inForce }: ReviewContext = {},
 ): number {
-  const monthly = (balance * ratePct) / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
-  const drawn = (guardrail: number) =>
-    grossWithdrawal(Math.max(0, guardrail * index - income), taxPct);
+  const share = (balance * ratePct) / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
+  const monthly =
+    inForce !== undefined &&
+    Math.abs(inForce - share) <= (share * widthPct) / PERCENTAGE_DIVISOR
+      ? inForce
+      : share;
+  const drawn = (limit: number) =>
+    grossWithdrawal(Math.max(0, limit * index - income), taxPct);
   const indexedFloor = drawn(floor);
   const indexedCeiling = drawn(ceiling);
   return Math.min(
@@ -79,12 +99,22 @@ export function dynamicMonthlyWithdrawal(
 }
 
 /**
- * What a share-of-balance rule takes out of the account in `month`, the one
- * place both engines ask. It is read afresh in the first month of withdrawals
- * and every 12 months after, and stands in between.
+ * Whether a share-of-balance rule is read afresh this month: in the first
+ * month of withdrawals and every 12 months after. It stands in between.
+ */
+export const isReviewMonth = (month: number, startMonth: number): boolean =>
+  month >= startMonth && (month - startMonth) % MONTHS_PER_YEAR === 0;
+
+/**
+ * What a share-of-balance rule takes out of the account each month from a
+ * review on, the one place both engines ask.
+ *
+ * The amount in force has risen with prices since the last review where the
+ * plan's spending does. It is only changed by a review, though, so what is
+ * compared here is what it would be if it were left alone.
  *
  * @param balance - What the account holds before the month's withdrawal
- * @param inForce - What this returned for the month before
+ * @param inForce - What the rule took a month until now
  */
 export function ruleWithdrawal(
   rule: DynamicWithdrawal,
@@ -94,16 +124,19 @@ export function ruleWithdrawal(
   balance: number,
   inForce: number,
 ): number {
-  const sinceStart = month - toMonths(plan.withdrawalStartYear);
-  if (sinceStart < 0) return 0;
-  if (sinceStart % MONTHS_PER_YEAR !== 0) return inForce;
-  return dynamicMonthlyWithdrawal(
-    balance,
-    rule,
-    guardrailIndex(plan.inflationPct, month),
-    plan.withdrawalTaxPct,
-    flows.income[month],
-  );
+  const { inflationPct, withdrawalTaxPct, spendingKeepsPace } = plan;
+  const risen = spendingKeepsPace
+    ? priceIndex(inflationPct, MONTHS_PER_YEAR)
+    : 1;
+  return dynamicMonthlyWithdrawal(balance, rule, {
+    index: priceIndex(inflationPct, month),
+    taxPct: withdrawalTaxPct,
+    income: flows.income[month],
+    inForce:
+      month === toMonths(plan.withdrawalStartYear)
+        ? undefined
+        : inForce * risen,
+  });
 }
 
 /**
@@ -479,16 +512,18 @@ export class InvestmentCalculator {
    * net figure would be compared against a gross balance every month.
    */
   private currentWithdrawal(flows: PlanFlows): number {
-    const { dynamicWithdrawal } = this.props;
+    const { dynamicWithdrawal, withdrawalStartYear } = this.props;
     if (!dynamicWithdrawal) return flows.withdrawal[this.monthsElapsed];
-    this.dynamicMonthly = ruleWithdrawal(
-      dynamicWithdrawal,
-      this.props,
-      flows,
-      this.monthsElapsed,
-      this.nominal,
-      this.dynamicMonthly,
-    );
+    if (isReviewMonth(this.monthsElapsed, toMonths(withdrawalStartYear))) {
+      this.dynamicMonthly = ruleWithdrawal(
+        dynamicWithdrawal,
+        this.props,
+        flows,
+        this.monthsElapsed,
+        this.nominal,
+        this.dynamicMonthly,
+      );
+    }
     return this.dynamicMonthly;
   }
 

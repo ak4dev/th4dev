@@ -10,7 +10,7 @@ export const DEFAULT_MONTHLY_CONTRIBUTION = 0;
 export const DEFAULT_MONTHLY_WITHDRAWAL = 0;
 export const DEFAULT_WITHDRAWAL_START_YEAR = 0;
 export const DEFAULT_INFLATION_RATE = 2.5;
-/** Dynamic withdrawal: annual % of balance, and monthly guardrails */
+/** Share-of-balance rule: annual % of the balance, and a monthly floor */
 export const DEFAULT_WITHDRAWAL_RATE = 4;
 export const DEFAULT_WITHDRAWAL_FLOOR = 0;
 /** No tax modelled until the user names a rate; 0 keeps both engines untouched */
@@ -21,6 +21,35 @@ export const DEFAULT_WITHDRAWAL_TAX = 0;
  * rate is above it, which the user has to look up and type.
  */
 export const DEFAULT_SEPP_RATE = 5;
+/**
+ * The chances the Spending Guide is asked about, as percentages: the one a
+ * withdrawal should have of lasting, the one below which it is worth cutting,
+ * and the one above which there is room to raise it.
+ *
+ * 80 and 95 are where Guyton and Klinger's rule puts its guardrails, which
+ * change spending once it has drifted a fifth from where it started. Measured
+ * on a withdrawal that starts with a 90% chance (7% return, sigma 18, spending
+ * that rises with prices), the balance has to move by:
+ *
+ *   20 years   -22% / +19%
+ *   30 years   -22% / +26%
+ *   40 years   -26% / +30%
+ *
+ * against the -17% and +25% of a fifth either way. The pair people quote from
+ * historical back-tests, 75 and 99, is not the same thing here: simulated
+ * markets have worse tails than the record does, and 99% asks a 30-year
+ * plan's balance to more than double before it may spend a dollar more.
+ */
+export const DEFAULT_GUIDE_TARGET = 90;
+export const DEFAULT_GUIDE_CUT = 80;
+export const DEFAULT_GUIDE_RAISE = 95;
+/**
+ * No chance above this can be asked for. Two thousand markets in which a plan
+ * never failed are not a promise that it cannot, and "100%" reads as one.
+ */
+export const MAX_GUIDE_CHANCE = 99;
+/** Below a coin toss it is no longer spending that is being planned */
+export const MIN_GUIDE_TARGET = 50;
 
 /* ---------- Investment Limits ---------- */
 /** Default span of the contribution track; a lane widens it to fit its own plan */
@@ -47,7 +76,7 @@ export const MAX_MONTHLY_WITHDRAWAL = 10000;
  * normalizeState on every import, hydrate and scenario load, so anything it
  * rejects is a value the user saved and does not get back. A $3M portfolio
  * drawn at 4% needs $10,000/mo, which is exactly where the slider span
- * stops, so clamping stored guardrails to the span silently rewrote the
+ * stops, so clamping a stored floor or ceiling to the span silently rewrote the
  * plans of the users this app exists to serve.
  *
  * It is also what the three withdrawal BOXES accept, which is what closed the
@@ -97,6 +126,8 @@ export const MAX_ANNUAL_CONVERSION = 100_000;
 /** Sanity bound on a stored yearly conversion, as MAX_MONTHLY_WITHDRAWAL_LIMIT is on a withdrawal */
 export const MAX_ANNUAL_CONVERSION_LIMIT = 10_000_000;
 export const MAX_WITHDRAWAL_RATE = 20;
+/** Widest a share-of-balance rule's guardrails go; past half it is a fixed withdrawal in all but name */
+export const MAX_GUARDRAIL_WIDTH = 50;
 /**
  * Ceiling on the effective withdrawal tax rate.
  *
@@ -112,13 +143,13 @@ export const MAX_WITHDRAWAL_TAX = 60;
  *
  * It is the SLIDER SPAN, and that is a known compromise rather than a
  * considered figure: DEFAULT_SLIDERS applies it to every plan, so a portfolio
- * above $3,000,000 has its policy capped by a guardrail the user never chose.
+ * above $3,000,000 has its policy capped by a figure the user never chose.
  * A $5,000,000 pot on a 4% policy asks for $16,667/mo, gets $10,000, and grows
  * where the plan says it should be drawn down - $6.37M at five years against
  * the $5.82M the policy describes.
  *
  * Raising it to MAX_MONTHLY_WITHDRAWAL_LIMIT is NOT the fix and was tried:
- * `withdrawalMax` in lane-model must span every stored guardrail (so that
+ * `withdrawalMax` in lane-model must span every stored floor and ceiling (so that
  * touching a control cannot rewrite one), so a default of $1,000,000 stretches
  * the withdrawal, floor and ceiling tracks of every plan to $1,000,000 and
  * leaves a real $2,000 withdrawal at 0.2% of the track. A ceiling that is
@@ -131,7 +162,7 @@ export const MAX_WITHDRAWAL_TAX = 60;
  * accepts any figure up to the sanity limit, so the $5,000,000 plan above can
  * be given the $16,667 ceiling its policy asks for by typing it. That is a way
  * out for the user who finds the disclosure, not a default that is right - the
- * default is still a guardrail nobody chose, and an optional ceiling is still
+ * default is still a figure nobody chose, and an optional ceiling is still
  * the fix.
  */
 export const DEFAULT_WITHDRAWAL_CEILING = MAX_MONTHLY_WITHDRAWAL;
@@ -224,6 +255,7 @@ export const SLIDER_BASE_KEYS = [
   "withdrawalRate",
   "withdrawalFloor",
   "withdrawalCeiling",
+  "guardrailWidth",
   "targetValue",
   "annualFee",
   "volatility",
@@ -243,6 +275,9 @@ const GLOBAL_SLIDER_KEYS = [
   "fireCurrentAge",
   "fireRetirementAge",
   "seppRate",
+  "guideTarget",
+  "guideCut",
+  "guideRaise",
 ] as const;
 export type GlobalSliderKey = (typeof GLOBAL_SLIDER_KEYS)[number];
 
@@ -301,8 +336,8 @@ interface SliderLimit {
  * Ceiling of each per-lane slider; every one of them starts at MIN_VALUE.
  *
  * The withdrawal family is bounded by the sanity limit, not by the slider
- * span: SLIDER_LIMITS is what a saved plan is re-read through, so a guardrail
- * the span cannot show must still be a guardrail the user gets back.
+ * span: SLIDER_LIMITS is what a saved plan is re-read through, so a floor the
+ * span cannot show must still be a floor the user gets back.
  */
 const LANE_SLIDER_MAX: Record<SliderBaseKey, number> = {
   projectedGain: MAX_PROJECTED_GAIN,
@@ -314,6 +349,7 @@ const LANE_SLIDER_MAX: Record<SliderBaseKey, number> = {
   withdrawalRate: MAX_WITHDRAWAL_RATE,
   withdrawalFloor: MAX_MONTHLY_WITHDRAWAL_LIMIT,
   withdrawalCeiling: MAX_MONTHLY_WITHDRAWAL_LIMIT,
+  guardrailWidth: MAX_GUARDRAIL_WIDTH,
   targetValue: Number.MAX_SAFE_INTEGER,
   annualFee: MAX_ANNUAL_FEE,
   volatility: MAX_VOLATILITY,
@@ -332,6 +368,9 @@ const GLOBAL_SLIDER_LIMITS: Record<GlobalSliderKey, SliderLimit> = {
   fireCurrentAge: { min: MIN_VALUE, max: MAX_AGE },
   fireRetirementAge: { min: MIN_VALUE, max: MAX_AGE },
   seppRate: { min: MIN_VALUE, max: MAX_SEPP_RATE },
+  guideTarget: { min: MIN_GUIDE_TARGET, max: MAX_GUIDE_CHANCE },
+  guideCut: { min: MIN_VALUE, max: MAX_GUIDE_CHANCE },
+  guideRaise: { min: MIN_VALUE, max: MAX_GUIDE_CHANCE },
 };
 
 /**

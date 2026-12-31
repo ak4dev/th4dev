@@ -26,6 +26,16 @@ const snapshot: TH4State = {
   toggles: { ...DEFAULT_TOGGLES, advanced: true, fees: true },
   stock: { holdings: [{ symbol: "VTI", allocationPct: 100 }] },
   budgetItems: [{ id: "1", name: "Rent", amount: 1500, category: "Housing" }],
+  cashflows: [
+    {
+      id: "2",
+      name: "Pension",
+      kind: "income",
+      lane: "A",
+      amount: 900,
+      startYear: 4,
+    },
+  ],
 };
 
 const saved: ScenarioSnapshot[] = [
@@ -76,6 +86,8 @@ describe("scenarioLoadedState", () => {
     expect(next.toggles).toEqual(loaded.toggles);
     expect(next.stock.holdings).toEqual(loaded.stock.holdings);
     expect(next.budgetItems).toEqual(loaded.budgetItems);
+    expect(next.cashflows).toEqual(loaded.cashflows);
+    expect(next.cashflows).toHaveLength(1);
   });
 
   it("differs from a whole-session replace in exactly three fields", () => {

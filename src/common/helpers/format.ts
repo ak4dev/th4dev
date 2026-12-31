@@ -17,6 +17,31 @@ export function formatCurrency(n: number): string {
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 }
 
+/**
+ * Formats a dollar amount to three significant figures, e.g. 877521 ->
+ * "$878,000". For a figure that is a search through simulated markets: the
+ * markets are a sample, and the dollars past the third place are the sample's.
+ */
+export function formatAbout(n: number): string {
+  return formatCurrency(Number(n.toPrecision(3)));
+}
+
+/**
+ * A risk share as a percentage. A real but small risk is shown as "<1%"
+ * rather than rounded to a "0%" that reads as impossible.
+ */
+export const formatRisk = (risk: number): string =>
+  risk > 0 && risk < 0.005 ? "<1%" : `${Math.round(risk * 100)}%`;
+
+/**
+ * The same, for a chance of things going right. Never "100%", even where no
+ * simulated market went wrong: that reads as a promise.
+ */
+export const formatChance = (chance: number): string => {
+  if (chance > 0.995) return ">99%";
+  return chance < 0.005 ? "<1%" : `${Math.round(chance * 100)}%`;
+};
+
 /** Formats a price with cents, e.g. 1234.5 -> "$1,234.50". */
 export function formatPrice(n: number): string {
   return usdFormatter.format(n);

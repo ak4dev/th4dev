@@ -110,9 +110,9 @@ const TOOL_TOGGLES: [keyof FeatureToggles, string, string][] = [
     "Income and expenses with dates: a pension, Social Security, school fees, a house sale. Income pays for the withdrawal first, so the investment sells less.",
   ],
   [
-    "dynamicWithdrawal",
-    "Dynamic Withdrawal",
-    "Draws a percentage of the balance instead of a fixed sum, re-read each year and held between a floor and a ceiling.",
+    "spendingGuide",
+    "Spending Guide",
+    "The withdrawal with the chance of lasting you choose, and the balances at which to cut or raise it. Also sets the rule: a fixed sum, or a share of the balance.",
   ],
   [
     "taxes",
@@ -204,8 +204,13 @@ export const ToolSwitches = memo(function ToolSwitches({
   );
 });
 
-/** How the simulation is run, and what its settings mean */
+/**
+ * How the simulation is run, and what its settings mean. The Spending Guide
+ * simulates the same markets, so it shows these too; the settings and the
+ * sentences that are about the cone are for Monte Carlo alone.
+ */
 export const MonteCarloSettings = memo(function MonteCarloSettings({
+  cone,
   volatilityA,
   volatilityB,
   returnModel,
@@ -213,6 +218,8 @@ export const MonteCarloSettings = memo(function MonteCarloSettings({
   updateSlider,
   updateToggle,
 }: {
+  /** Whether a cone is being drawn from these markets */
+  cone: boolean;
   volatilityA: number;
   volatilityB: number;
   returnModel: TogglesState["returnModel"];
@@ -253,21 +260,25 @@ export const MonteCarloSettings = memo(function MonteCarloSettings({
           updateToggle("returnModel", v ? "clustered" : "normal")
         }
       />
-      <ToggleSwitch
-        label="Monte Carlo mode"
-        hint="Combined draws one cone for A and B summed; Individual draws a cone per account."
-        suffix={mode === "combined" ? "Combined" : "Individual"}
-        checked={mode === "individual"}
-        onCheckedChange={(v) =>
-          updateToggle("monteCarloMode", v ? "individual" : "combined")
-        }
-      />
-      <HelperText>
-        The return rate is the average annual return, so the simulated median
-        sits a little below the plan line: compounding a volatile return loses
-        ground to compounding a steady one. The same inputs always draw the same
-        cone.
-      </HelperText>
+      {cone && (
+        <>
+          <ToggleSwitch
+            label="Monte Carlo mode"
+            hint="Combined draws one cone for A and B summed; Individual draws a cone per account."
+            suffix={mode === "combined" ? "Combined" : "Individual"}
+            checked={mode === "individual"}
+            onCheckedChange={(v) =>
+              updateToggle("monteCarloMode", v ? "individual" : "combined")
+            }
+          />
+          <HelperText>
+            The return rate is the average annual return, so the simulated
+            median sits a little below the plan line: compounding a volatile
+            return loses ground to compounding a steady one. The same inputs
+            always draw the same cone.
+          </HelperText>
+        </>
+      )}
       <HelperText>
         Clustered is the default: bad years arrive in runs, the way 1973–74,
         2000–02 and 2008–09 did, which is what actually empties a portfolio

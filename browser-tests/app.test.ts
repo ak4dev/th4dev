@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { inflateSync } from "node:zlib";
 import {
   afterAll,
   afterEach,
@@ -99,6 +100,7 @@ const TOOLS = [
   "Scenarios",
   "Budget",
   "Cashflows",
+  "Spending Guide",
   "Taxes",
   "Indexed Spending",
   "SEPP Limit",
@@ -533,6 +535,35 @@ describe("the simulation", () => {
     await row(page, "(A+B) Median Outcome").waitFor();
   });
 
+  it("hears an export pressed straight from a box, and waits for its figures", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Monte Carlo", "Spending Guide");
+    await row(page, "(A+B) Median Outcome").waitFor();
+    // Typed and not confirmed: pressing the button is what commits it, and
+    // every figure in the report then has to be worked out again
+    await box(page, "Investment A Current Amount").fill("77000");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export PDF" }).click();
+    const report = await readFile(await (await download).path());
+    const text = [...report.toString("latin1").matchAll(/stream\r?\n/g)]
+      .map(({ index, 0: mark }) => {
+        try {
+          return inflateSync(report.subarray(index + mark.length)).toString(
+            "latin1",
+          );
+        } catch {
+          return "";
+        }
+      })
+      .join();
+    expect(text).toContain("$77,000");
+    const shown = (await row(page, "(A+B) Median Outcome").textContent())!;
+    expect(text).toContain(shown);
+    // The guide's answer is on the page as a sentence and in the report as a row
+    expect(text).toContain("Largest Withdrawal");
+  });
+
   it("exports a report whose figures are finished", async () => {
     await newContext();
     const page = await open();
@@ -556,6 +587,82 @@ describe("the simulation", () => {
       Number(image?.match(new RegExp(`/${name} (\\d+)`))?.[1]);
     expect(entry("Width")).toBe(Math.round((chart?.width ?? 0) * 2));
     expect(entry("Length")).toBeGreaterThan(10_000);
+  });
+});
+
+describe("the spending guide", () => {
+  const spending = async (page: Page) => {
+    await turnOn(page, "Advanced", "Spending Guide");
+    await enter(page, "Investment A Current Amount", "1000000");
+    await enter(page, "Investment A Return (%)", "7");
+    await enter(page, "Investment A Monthly Withdrawal", "6000");
+  };
+  const offer = (page: Page) => page.getByRole("button", { name: /^Set A to/ });
+
+  it("sets the withdrawal it offers, which then has the chance it said", async () => {
+    await newContext();
+    const page = await open();
+    await spending(page);
+    await page
+      .getByText(/\$6,000 a month lasts to the end of its 30 years/)
+      .waitFor();
+    expect(page.workers()).toHaveLength(1);
+    const offered = (await offer(page).textContent())!.replace(/\D/g, "");
+    await offer(page).click();
+    expect(
+      await box(page, "Investment A Monthly Withdrawal").inputValue(),
+    ).toBe(offered);
+    await page.getByText("That is the most that does in 90%.").waitFor();
+    // The other tool, counting for itself
+    await turnOn(page, "Monte Carlo");
+    await row(page, "(A) Chance of Running Out").waitFor();
+    expect(await row(page, "(A) Chance of Running Out").textContent()).toBe(
+      "10%",
+    );
+    expect(page.workers()).toHaveLength(2);
+  });
+
+  it("still answers where a worker cannot be had", async () => {
+    await newContext();
+    await context.route(/spending-guide\.worker/, (route) => route.abort());
+    const page = await open();
+    await spending(page);
+    await page
+      .getByText(/\$6,000 a month lasts to the end of its 30 years/)
+      .waitFor();
+  });
+
+  it("opens a plan from before it with its spending rule still on", async () => {
+    await newContext();
+    const page = await open();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "old.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          theme: "nord",
+          sliders: { withdrawalRateA: 5, projectedGainA: 6 },
+          inputs: { currentAmountA: "600000" },
+          toggles: {
+            advanced: true,
+            rollover: false,
+            showInflation: false,
+            portfolio: false,
+            dynamicWithdrawal: true,
+          },
+        }),
+      ),
+    });
+    await page.getByRole("button", { name: "Replace" }).click();
+    await page
+      .getByText("Investment A pays 5% of its balance a year, $2,500 a month")
+      .waitFor();
+    expect(
+      await box(page, "Investment A Guardrail Width (%)").inputValue(),
+    ).toBe("0");
+    // Back to a fixed withdrawal, and its own controls with it
+    await turnOn(page, "Spending rule");
+    await box(page, "Investment A Monthly Withdrawal").waitFor();
   });
 });
 

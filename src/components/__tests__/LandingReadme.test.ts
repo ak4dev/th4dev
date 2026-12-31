@@ -138,13 +138,13 @@ describe("LandingReadme", () => {
     }
   });
 
-  it("still names the dynamic withdrawal capability (tripwire, not coverage)", () => {
+  it("still names the Spending Guide (tripwire, not coverage)", () => {
     // The single deliberate tripwire in this file: the landing page is the
     // only place the shipped capability set is advertised, so one named
     // capability is checked to catch a page that has drifted out of sync with
     // the app. It is a tripwire, not coverage of the copy — no other wording
     // is pinned, and this line should be edited or deleted along with the
     // capability if it is ever renamed or removed.
-    expect(html(false)).toMatch(/Dynamic Withdrawal/);
+    expect(html(false)).toMatch(/Spending Guide/);
   });
 });

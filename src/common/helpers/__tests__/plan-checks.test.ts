@@ -11,6 +11,9 @@ import {
 
 const TODAY = new Date(2026, 0, 15);
 
+/** The rule is a setting of the guide, so it takes both */
+const SHARE_OF_BALANCE = { spendingGuide: true, dynamicWithdrawal: true };
+
 const build = (
   toggles: Partial<TogglesState> = {},
   sliders: Partial<SliderValues> = {},
@@ -64,7 +67,7 @@ describe("planCaveats", () => {
   it("does not warn of prices where they do no harm", () => {
     // No inflation to fall behind, or a policy that is re-read every year
     expect(caveats({ monteCarlo: true }, { yearlyInflation: 0 })).toEqual([]);
-    expect(caveats({ monteCarlo: true, dynamicWithdrawal: true })).toEqual([]);
+    expect(caveats({ monteCarlo: true, ...SHARE_OF_BALANCE })).toEqual([]);
   });
 
   it("dates the loss to the last payment of an account that runs dry", () => {
@@ -147,7 +150,7 @@ describe("seppChecks", () => {
 
   it("carries the plan's own series-breakers through", () => {
     expect(check({ spendingKeepsPace: true }).A!.breaks).toHaveLength(1);
-    expect(check({ dynamicWithdrawal: true }).A!.breaks).toHaveLength(1);
+    expect(check(SHARE_OF_BALANCE).A!.breaks).toHaveLength(1);
     expect(check({}, { monthlyContributionA: 100 }).A!.breaks).toHaveLength(1);
     expect(check({}, {}, 45, 10).A!.breaks).toHaveLength(1);
   });

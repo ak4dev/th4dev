@@ -35,16 +35,16 @@ export function monthlyGrowth(projectedGain: number, annualFeePct = 0): number {
 }
 
 /**
- * Inflation index for a guardrail entered in today's dollars: (1 + i)^t, the
+ * Inflation index for an amount entered in today's dollars: (1 + i)^t, the
  * reciprocal of the deflator this engine applies to every checkpoint. A floor
  * or ceiling multiplied by it keeps a constant purchasing power for the whole
  * plan instead of shrinking in real terms every year.
  *
  * @param inflationPct   - Annual inflation as a percentage (PlanInputs.inflationPct)
  * @param monthsElapsed  - Whole months from today
- * @returns The multiplier to apply to a guardrail at that month (1 at month 0)
+ * @returns The multiplier to apply to the amount at that month (1 at month 0)
  */
-export function guardrailIndex(
+export function priceIndex(
   inflationPct: number,
   monthsElapsed: number,
 ): number {

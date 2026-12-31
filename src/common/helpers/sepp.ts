@@ -97,7 +97,7 @@ export interface SeppAccount {
   monthlyDraw: number;
   /** Years from today at which withdrawals begin */
   startYear: number;
-  /** Whether a dynamic policy re-reads the withdrawal from the balance */
+  /** Whether a share-of-balance rule sets the withdrawal */
   dynamic: boolean;
   /** Whether the fixed withdrawal rises with inflation */
   indexed: boolean;
@@ -158,7 +158,7 @@ export function checkSepp(
 
   const breaks: string[] = [];
   if (account.dynamic) {
-    breaks.push("Dynamic Withdrawal changes the payment each year.");
+    breaks.push("Share of balance changes the payment after a review.");
   } else if (account.indexed) {
     breaks.push("Indexed Spending raises the payment each year.");
   }

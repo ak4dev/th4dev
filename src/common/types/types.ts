@@ -56,7 +56,7 @@ export const RETURN_MODELS: readonly ReturnModel[] = ["normal", "clustered"];
 /**
  * Dynamic withdrawal policy: each withdrawal year, the annual withdrawal is
  * re-evaluated as ratePct% of the current balance (so spending rises in
- * up-markets and falls in downturns), then clamped to the monthly guardrails.
+ * up-markets and falls in downturns), then held between the floor and the ceiling.
  */
 export interface DynamicWithdrawal {
   /** Annual withdrawal as a percentage of the balance at the start of each withdrawal year */
@@ -138,8 +138,8 @@ export interface EarlyAccess {
  *
  * NOMINAL throughout: the engines simulate a single nominal balance and derive
  * every today's-dollars figure from it, so a plan input is what the plan will
- * actually pay or hold on the day. The guardrails inside `dynamicWithdrawal`
- * are the one deliberate exception and say so themselves.
+ * actually pay or hold on the day. The floor and the ceiling inside
+ * `dynamicWithdrawal` are the one deliberate exception and say so themselves.
  *
  * What is deliberately NOT here:
  * - the withdrawal slider's ceiling (`maxMonthlyWithdrawal`). It bounds the
@@ -189,7 +189,7 @@ export interface PlanInputs {
    * Annual inflation as a PERCENTAGE (2.5 = 2.5%/yr). It never touches the
    * simulated balance: it is the Fisher deflator (1 + i)^-t that turns a
    * nominal checkpoint into today's dollars, and the index that keeps a
-   * dynamic policy's guardrails constant in real terms.
+   * dynamic policy's floor and ceiling constant in real terms.
    */
   inflationPct: number;
   /**
@@ -227,7 +227,7 @@ export interface PlanInputs {
    * grocery bill held flat for twenty years is a 45% real spending cut the
    * plan never announces, and switching this on moves a stressed plan's
    * measured ruin from 20.8% to 52.7%. A dynamic policy needs nothing here -
-   * its guardrails are already indexed and its rate leg scales with the
+   * its floor and ceiling are already indexed and its rate leg scales with the
    * balance - so this governs the fixed withdrawal alone.
    */
   spendingKeepsPace?: boolean;
@@ -275,7 +275,13 @@ export interface FeatureToggles {
   budget: boolean;
   /** Dated income and expenses, set against the withdrawal */
   cashflows: boolean;
-  /** Percentage-of-balance withdrawals with floor/ceiling guardrails */
+  /** What the plan can pay for a chosen chance of lasting, and when to change it */
+  spendingGuide: boolean;
+  /**
+   * The spending rule, inside the Spending Guide: a share of the balance
+   * between a floor and a ceiling when true, the fixed withdrawal when not.
+   * It was a tool of its own first, so its stored name is the older one.
+   */
   dynamicWithdrawal: boolean;
   /** An effective tax rate on every dollar drawn from a lane */
   taxes: boolean;

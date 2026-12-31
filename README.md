@@ -12,14 +12,24 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   year all accept fractional values (e.g. `10.5`), resolved to whole months
 - **Rollover** — roll Investment A's ending balance into B at A's finish year
 - **Target value** — mark a goal for the ending balance: a dashed line on the
-  chart, and the info panel reports the first year the plan reaches it. In
-  advanced mode with fixed withdrawals the app also solves the monthly
-  withdrawal that lands on the goal. The target never moves the assumed
-  return, the contribution or any other input, and it is stored exactly as
-  entered even when the plan does not reach it; both rules are pinned by
+  chart, the first year the plan reaches it in the info panel, and an amount the
+  Spending Guide leaves behind. The target never moves the assumed return, the
+  withdrawal or any other input, and it is stored exactly as entered even when
+  the plan does not reach it; both rules are pinned by
   `src/common/helpers/__tests__/target-contract.test.ts`
-- **Dynamic withdrawal** — withdraw a percentage of the balance each year,
-  clamped between a floor and ceiling, reflected in the Monte Carlo bands
+- **Spending guide** — the largest fixed withdrawal with the chance of lasting
+  you choose, and the balances at which it is worth cutting or has room to rise.
+  Every figure is the plan put through the same 2,000 markets Monte Carlo draws,
+  with one number changed, so the guide and the "Chance of Running Out" rows
+  count the same runs and a withdrawal it suggests has, once set, the chance it
+  was suggested for (`src/common/helpers/spending-guide.ts`, held to that by its
+  contract test). Nothing moves until a button is pressed
+- **Spending rule** — part of the same tool: a fixed withdrawal, or a share of
+  the balance reviewed once a year and held between a floor and a ceiling, on the
+  plan line and in every simulated market. With a Guardrail Width a review leaves
+  the withdrawal alone until it has drifted that far from the rate; at 0 it is
+  reset every year. This was a tool of its own, Dynamic Withdrawal: plans saved
+  with it open with the rule on, no width, and the figures they had
 - **Withdrawal tax** — one flat effective rate on every dollar drawn. With it
   on, the withdrawal figures are what you get to **spend**, and the plan sells
   `spending ÷ (1 − rate)` to deliver it. A dynamic policy's `ratePct` stays a
@@ -118,14 +128,22 @@ Why each is right:
 
 ### Deliberately not modelled
 
+- **The guide's own lines, followed automatically.** A fixed withdrawal stays
+  fixed in the simulation: the guide says when you would change it. Following it
+  would mean asking for a chance of lasting at every review of every path, on the
+  plan line as well as in the cone, and a table prepared beforehand cannot stand
+  in for that once a pension is still to come, which is when the answer matters
+  most. A rule that reads the balance needs neither, so that is the one that is
+  simulated.
 - **Stochastic inflation.** Measured at **0.00 percentage points** of ruin on
   both a stressed and a near-safe plan at every setting tried, because
-  inflation reaches the balance through exactly one channel (a dynamic
-  policy's indexed guardrails) and that clamp does not bind on the app's own
-  defaults. The only figure it moves — the real-track 10–90 width — moves less
-  than the arbitrary choice of `MONTE_CARLO_SEED` already moves it. Indexed
-  spending, above, is the first-order version of the same concern and moves
-  ruin by tens of points.
+  inflation then reached the balance through exactly one channel (a
+  share-of-balance rule's indexed floor and ceiling) and that clamp does not
+  bind on the app's own defaults. The only figure it moved — the real-track
+  10–90 width — moved less than the arbitrary choice of `MONTE_CARLO_SEED`
+  already moves it. Indexed spending and cashflows that rise with inflation are
+  the first-order version of the same concern; the first of them moves ruin by
+  tens of points.
 - **A historical block bootstrap.** It would need a hard-coded annual return
   table in a client-side bundle, and it would silently override the return and
   volatility sliders — a bootstrap's mean is whatever history was. The
@@ -142,8 +160,8 @@ Why each is right:
   structural.
 - **A dynamic policy's default ceiling.** It is the default track span
   ($10,000/mo), so it binds on any portfolio above about $3,000,000 — a
-  guardrail nobody chose. Raising the default is not the fix: the withdrawal,
-  floor and ceiling controls must span every stored guardrail, so a large
+  figure nobody chose. Raising the default is not the fix: the withdrawal,
+  floor and ceiling controls must span every stored one, so a large
   default stretches all three tracks and leaves a real $2,000 withdrawal at
   0.2% of the slider. A ceiling that is genuinely absent needs an optional
   value rather than a large one. Until then the binding is **disclosed** — the

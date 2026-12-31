@@ -35,7 +35,7 @@ import {
   PERCENTAGE_DIVISOR,
 } from "../constants/app-constants";
 import type { PlanInputs } from "../types/types";
-import { guardrailIndex, toMonths } from "./plan-time";
+import { priceIndex, toMonths } from "./plan-time";
 
 /** Months a conversion waits before it can be drawn */
 const CONVERSION_WAIT_MONTHS = 60;
@@ -106,7 +106,7 @@ export class EarlyAccessLedger {
     // Both figures are today's dollars when spending is indexed, exactly as
     // the ordinary withdrawal is
     const index = this.plan.spendingKeepsPace
-      ? guardrailIndex(this.plan.inflationPct, month)
+      ? priceIndex(this.plan.inflationPct, month)
       : 1;
 
     let tax = 0;

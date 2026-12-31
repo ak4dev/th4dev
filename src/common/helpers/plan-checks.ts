@@ -12,7 +12,7 @@
 import { addMonths } from "date-fns/addMonths";
 import { formatCurrency } from "./format";
 import { planFlows } from "./plan-flows";
-import { guardrailIndex, toMonths } from "./plan-time";
+import { priceIndex, toMonths } from "./plan-time";
 import { checkSepp, type SeppCheck } from "./sepp";
 import { isTool, type Lane } from "./lane-model";
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
@@ -127,7 +127,7 @@ export function planCaveats(
       const lastMonth =
         lane.calc.getDepletedAtMonth() ?? toMonths(plan.yearsOfGrowth);
       const worth =
-        plan.monthlyWithdrawal / guardrailIndex(plan.inflationPct, lastMonth);
+        plan.monthlyWithdrawal / priceIndex(plan.inflationPct, lastMonth);
       caveats.push(
         `Investment ${id}'s withdrawal stays at ${formatCurrency(plan.monthlyWithdrawal)} a month throughout. At ${plan.inflationPct}% inflation, by ${addMonths(today, lastMonth).getFullYear()} that buys what ${formatCurrency(worth)} buys today. ${
           sepp[id]

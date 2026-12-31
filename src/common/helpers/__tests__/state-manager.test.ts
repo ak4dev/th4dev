@@ -215,6 +215,25 @@ describe("normalizeState", () => {
     expect(result.toggles.monteCarloMode).toBe("combined");
   });
 
+  it("opens a plan whose spending rule was a tool of its own as it was", () => {
+    // Before there was a guide, the rule had a switch in the tool list. Such a
+    // file names no guide, and without one the rule would silently stop
+    const old = { ...LEGACY_TOGGLES, advanced: true, dynamicWithdrawal: true };
+    const toggles = (t: object) =>
+      normalizeState({ ...bareState, toggles: t as TogglesState }).toggles;
+    expect(toggles(old)).toMatchObject({
+      spendingGuide: true,
+      dynamicWithdrawal: true,
+    });
+    // A file that does name one has said what it wants
+    expect(toggles({ ...old, spendingGuide: false }).spendingGuide).toBe(false);
+    // And a plan without the rule has no use for it
+    expect(toggles(LEGACY_TOGGLES).spendingGuide).toBe(false);
+    // The rule's width is one it never had, so it draws what it drew
+    const { sliders } = normalizeState(bareState);
+    expect([sliders.guardrailWidthA, sliders.guardrailWidthB]).toEqual([0, 0]);
+  });
+
   it("preserves all fields from a full export", () => {
     const result = normalizeState(fullExport);
     expect(result.theme).toBe("oneDark");
@@ -620,7 +639,7 @@ describe("import sanitisation", () => {
     expect(result.sliders.withdrawalCeilingB).toBe(4000);
   });
 
-  it("keeps a withdrawal guardrail above the slider span and lifts its ceiling to match", () => {
+  it("keeps a withdrawal floor above the slider span and lifts its ceiling to match", () => {
     // $50,000/mo is beyond what the slider can show but well within what a
     // large portfolio spends. It used to come back as $10,000 - a plan the
     // user never wrote - so the survival of the stored figure is pinned here

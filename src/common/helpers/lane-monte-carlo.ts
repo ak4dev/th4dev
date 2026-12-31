@@ -51,6 +51,14 @@ export interface McBands {
 }
 
 /**
+ * How the two lanes are simulated together when they are, whether or not a
+ * cone is asked for: the Spending Guide has to count the same runs the cone's
+ * rows do, and those depend on it.
+ */
+export const pairing = (toggles: TogglesState): Exclude<McMode, "off"> =>
+  isRollover(toggles) ? "rollover" : toggles.monteCarloMode;
+
+/**
  * The simulation the current toggles ask for.
  *
  * Gated on the tool predicate, not the bare toggle: in basic mode the Monte
@@ -59,11 +67,7 @@ export interface McBands {
  * mode switch, because a portfolio that rolls A into B is one portfolio.
  */
 export const resolveMcMode = (toggles: TogglesState): McMode =>
-  !isTool(toggles, "monteCarlo")
-    ? "off"
-    : isRollover(toggles)
-      ? "rollover"
-      : toggles.monteCarloMode;
+  isTool(toggles, "monteCarlo") ? pairing(toggles) : "off";
 
 /**
  * One lane's plan, handed to the other engine unchanged.

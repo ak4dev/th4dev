@@ -61,6 +61,7 @@ const fullState: NormalizedState = {
     scenarios: true,
     budget: true,
     cashflows: true,
+    spendingGuide: true,
     // Key order matters here and only here: the round trip compares BYTES, and
     // normalizeState emits toggles in DEFAULT_TOGGLES order
     dynamicWithdrawal: true,
