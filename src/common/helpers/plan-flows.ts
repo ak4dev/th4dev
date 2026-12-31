@@ -21,7 +21,8 @@
  * once withdrawals have begun. The rule says what the
  * ACCOUNT can bear and a pension comes on top of it, but it
  * does count towards the floor and the ceiling, which are
- * about what there is to live on.
+ * about what there is to live on, from the first review it
+ * is there for.
  *
  * Not modelled, and said on screen: tax on the income
  * itself, and the 10% additional tax on an expense taken

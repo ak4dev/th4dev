@@ -92,7 +92,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 1. Add the field to `TogglesState` in `src/common/types/types.ts`
 2. Add its default (`false`) to `DEFAULT_TOGGLES` in `src/common/helpers/state-manager.ts`
 3. Nothing to add to `isValidTH4State`: the guard iterates the keys of `DEFAULT_TOGGLES` (a boolean or nothing for every switch, a string for the two that name a mode, whose value `normalizeState` checks; only `advanced`, `rollover`, `showInflation` and `portfolio` are required so older exports still import)
-4. Add the key, label and hint (what the tool changes) to `TOOL_TOGGLES` in `InvestmentCalculatorModern.tsx` (rendered as a `ToggleSwitch` in the Tools section)
+4. Add the key, label and hint (what the tool changes) to `TOOL_TOGGLES` in `src/components/calculator/ToolSwitches.tsx` (rendered as a `ToggleSwitch` in the Tools section)
 5. Conditionally render feature UI when the toggle is on
 
 ## Testing

@@ -83,7 +83,7 @@ export interface AssumptionLane {
 /* ---------- Report data helpers ---------- */
 
 /**
- * Assumption rows describing a lane's dynamic withdrawal policy.
+ * Assumption rows describing a lane's share-of-balance rule.
  *
  * The floor and the ceiling are printed as entered, which under a tax means
  * they are SPENDABLE figures while the clamp the plan applies is each of them

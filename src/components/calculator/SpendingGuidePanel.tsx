@@ -270,7 +270,7 @@ export default function SpendingGuidePanel({
       {answers}
       <HelperText>
         {dynamic
-          ? "The plan line and every simulated market follow this rule. Rate, width, floor and ceiling are among each investment's own controls. What a review does depends on the balance it finds, so the figures here are for the first one, a year after withdrawals begin."
+          ? "The plan line and every simulated market follow this rule. Rate, width, floor and ceiling are among each investment's own controls. What a review does depends on the balance it finds, so the figures here are for the first one, a year after withdrawals begin, in the dollars of that day."
           : `Worked out for today's balance, so come back about once a year with the new balance and the years that are left. Each answer puts the plan through the same ${MONTE_CARLO_SIM_COUNT.toLocaleString("en-US")} markets Monte Carlo draws, and lasting means that nothing it has to pay is ever missed. The plan itself keeps the withdrawal fixed: this says when you would change it. To simulate spending that adjusts itself, switch the rule to Share of balance. An estimate, not advice.`}
       </HelperText>
     </>

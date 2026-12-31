@@ -48,7 +48,7 @@
  * on the plan line - is DELIBERATELY NOT IMPLEMENTED. It
  * would move every non-zero-volatility figure in the app
  * away from the plain reading of the return slider, which
- * the deterministic engine, the target solver, the
+ * the deterministic engine, the Spending Guide, the
  * portfolio schedule and the totals table all treat as the
  * rate they compound. Do not add it to this file alone.
  *

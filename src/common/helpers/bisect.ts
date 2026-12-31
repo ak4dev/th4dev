@@ -4,11 +4,9 @@
 
 /**
  * Bisection iterations. Twenty halvings shrink the bracket to 2^-20 (about one
- * millionth) of its starting width, which is finer than the step every caller
- * snaps to. The widest bracket any lever can present is the monthly withdrawal
- * range, whose ceiling the plan may raise as far as $1,000,000, and even that
- * lands within a dollar of the true root; the $10,000 default ceiling lands
- * within a cent.
+ * millionth) of its starting width. What it is asked for is a correlation
+ * between 0 and 1 (see CLUSTERED_LATENT_CORRELATION), so that is finer than any
+ * number of simulated draws can measure.
  */
 const ITERATIONS = 20;
 
@@ -24,9 +22,11 @@ const ITERATIONS = 20;
  * at a bound: a flat result above the target walks the bracket down to `under`
  * and returns it, a flat result at or below the target walks it up to `over`.
  * Either way the answer is a bound rather than a signal, so a caller that can
- * produce a flat function - a withdrawal that starts after the horizon ends,
- * say - has to detect that case before bisecting. It is the caller's bug to
- * prevent, not something this loop can report.
+ * produce a flat function has to detect that case before bisecting. It is the
+ * caller's bug to prevent, not something this loop can report.
+ *
+ * For a count of simulated runs, which moves in steps, see `furthest` in
+ * spending-guide.ts instead.
  *
  * @param evaluate - Monotonic function of the input being solved for
  * @param over     - Input whose result is at or above `target`

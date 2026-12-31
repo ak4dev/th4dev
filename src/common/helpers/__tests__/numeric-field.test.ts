@@ -201,7 +201,7 @@ describe("call-site policies", () => {
   });
 
   it("InvestmentCalculatorModern TargetControl: a cleared goal is no goal", () => {
-    // Same policy object as the amount box; solveTarget reads 0 as "clear it"
+    // Same policy object as the amount box; storedGoal reads 0 as "clear it"
     expect(parseFieldValue("", AMOUNT_FIELD)).toBe(0);
   });
 

@@ -54,9 +54,9 @@ export type ReturnModel = "normal" | "clustered";
 export const RETURN_MODELS: readonly ReturnModel[] = ["normal", "clustered"];
 
 /**
- * Dynamic withdrawal policy: each withdrawal year, the annual withdrawal is
- * re-evaluated as ratePct% of the current balance (so spending rises in
- * up-markets and falls in downturns), then held between the floor and the ceiling.
+ * The share-of-balance rule: once a year the withdrawal is set to ratePct% of
+ * the current balance (so spending rises in up-markets and falls in
+ * downturns), then held between the floor and the ceiling.
  */
 export interface DynamicWithdrawal {
   /** Annual withdrawal as a percentage of the balance at the start of each withdrawal year */
@@ -122,7 +122,7 @@ export interface EarlyAccess {
  * ONE plan, in ONE vocabulary.
  *
  * Every engine in the app simulates these same quantities - the deterministic
- * InvestmentCalculator, the Monte Carlo paths, the target solver - and this is
+ * InvestmentCalculator, the Monte Carlo paths, the Spending Guide - and this is
  * the single authoritative description of each of them. The same field used to
  * carry a different name in every module (`yearWithdrawalsBegin` in the engine
  * against `withdrawalStartYear` in Monte Carlo and in the slider map;
@@ -138,14 +138,12 @@ export interface EarlyAccess {
  *
  * NOMINAL throughout: the engines simulate a single nominal balance and derive
  * every today's-dollars figure from it, so a plan input is what the plan will
- * actually pay or hold on the day. The floor and the ceiling inside
- * `dynamicWithdrawal` are the one deliberate exception and say so themselves.
+ * actually pay or hold on the day. The fields held in today's dollars are
+ * deliberate exceptions, and each says so itself.
  *
  * What is deliberately NOT here:
- * - the withdrawal slider's ceiling (`maxMonthlyWithdrawal`). It bounds the
- *   target solver's search; it is not an input to any simulation, so it
- *   travels as an argument to the solver rather than riding along in every
- *   consumer of a plan.
+ * - the Target Value. It is something to compare an ending with, not an input
+ *   to any simulation, so nothing a plan reaches can depend on it.
  * - the Advanced and Inflated switches. The hub resolves the mode once, when
  *   it builds the plan, and names the display track once, when it renders one.
  *   A calculation that takes a display flag is a calculation whose answer
