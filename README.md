@@ -13,10 +13,11 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
 - **Rollover** — roll Investment A's ending balance into B at A's finish year.
   The chart marks the day, and B's line rises on it
 - **Target value** — mark a goal for the ending balance: a dashed line on the
-  chart, the first year the plan reaches it in the info panel, and an amount the
-  Spending Guide leaves behind. The target never moves the assumed return, the
-  withdrawal or any other input, and it is stored exactly as entered even when
-  the plan does not reach it; both rules are pinned by
+  chart, and the info panel reports the first year the plan reaches it. In
+  advanced mode with fixed withdrawals the app also solves the monthly
+  withdrawal that lands on the goal. The target never moves the assumed
+  return, the contribution or any other input, and it is stored exactly as
+  entered even when the plan does not reach it; both rules are pinned by
   `src/common/helpers/__tests__/target-contract.test.ts`
 - **Spending guide** — the largest fixed withdrawal with the chance of lasting
   you choose, and the balances at which it is worth cutting or has room to rise.
@@ -24,7 +25,9 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   with one number changed, so the guide and the "Chance of Running Out" rows
   count the same runs and a withdrawal it suggests has, once set, the chance it
   was suggested for (`src/common/helpers/spending-guide.ts`, held to that by its
-  contract test). Nothing moves until a button is pressed
+  contract test). Where there is a target value, lasting includes leaving it.
+  The target slider sets what the plan line can pay and still end there; the
+  guide says what most markets can, and sets it only when its button is pressed
 - **Spending rule** — part of the same tool: a fixed withdrawal, or a share of
   the balance reviewed once a year and held between a floor and a ceiling, on the
   plan line and in every simulated market. With a Guardrail Width a review leaves

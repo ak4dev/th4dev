@@ -75,7 +75,7 @@ Use the feature area: `fees`, `monte-carlo`, `fire`, `scenarios`, `budget`, `pdf
 - `InvestmentCalculatorProps` (`src/common/types/types.ts`) is a plain input object with no setter callbacks; callers construct an `InvestmentCalculator`, call `calculateGrowth()`, and read results from its getters (`getGrowthMatrix()`, `getWithdrawalSchedule()`, `getCumulativeFees()`, ...)
 - `dynamicWithdrawal?: DynamicWithdrawal` (the share-of-balance rule: rate %, floor, ceiling, guardrail width) replaces `monthlyWithdrawal` when present. It is a setting of the Spending Guide, so the hub passes it only when `isDynamic(toggles)`; both engines ask `ruleWithdrawal` once a year
 - The Spending Guide (`spending-guide.ts`) asks the simulation and never works a figure out for itself: it replays the markets of `drawMarkets` with one number of the plan changed. Anything that changes how a run is simulated is therefore already in it
-- A target (`storedGoal`) moves no input, in any mode
+- A target (`solveLaneTarget`) moves the fixed monthly withdrawal and no other input, and only where that withdrawal is on screen (`targetSolvesWithdrawal`); `target-contract.test.ts` holds it to that
 - `cashflows?: PlanCashflow[]` (dated income and expenses) is set against the fixed withdrawal by `planFlows` in `plan-flows.ts`, once per plan; both engines step the result — change the order money is used in there, never in one engine
 - `earlyAccess?: EarlyAccess` (draws before `withdrawalStartYear`) is stepped by ONE ledger, `EarlyAccessLedger` in `early-access.ts`, which both engines call — change the rules there, never in one engine
 

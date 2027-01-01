@@ -17,7 +17,7 @@ import {
   isDynamic,
   isRollover,
   isTool,
-  storedGoal,
+  solveLaneTarget,
   type Lane,
 } from "../common/helpers/lane-model";
 import { guideInput, guideSimulates } from "../common/helpers/spending-guide";
@@ -224,6 +224,9 @@ const dateAfterYears = (today: Date, years: number): string =>
 const yearsFromToday = (today: Date, d: Date): number =>
   differenceInCalendarMonths(d, today) / 12;
 
+const hasIncome = (l: Lane): boolean =>
+  l.plan.cashflows?.some((c) => c.kind === "income") ?? false;
+
 /**
  * What a plan actually paid, per month, in NOMINAL dollars - which is what
  * the schedule records whichever display mode the panel is in.
@@ -233,16 +236,17 @@ const yearsFromToday = (today: Date, d: Date): number =>
  * as the bottom of what reads like a policy range. Both callers below share
  * this so that the range means the same thing in both rows - they did not, and
  * the fixed one printed the gasp while the dynamic one filtered it.
+ *
+ * A month that dated income pays for in full is one the account paid nothing
+ * in, and the bottom of the range. Dropped as a month with no withdrawal, it
+ * left "$1" there: the last dollar a rising pension had yet to cover.
  */
 const paidRange = (l: Lane): number[] => {
-  const depletedAt = l.calc.getDepletedAtMonth();
-  const beforeRunningDry =
-    depletedAt === undefined
-      ? l.withdrawals
-      : l.calc
-          .getWithdrawalSchedule()
-          .slice(0, depletedAt)
-          .filter((m) => m > 0);
+  const covered = hasIncome(l);
+  const beforeRunningDry = l.calc
+    .getWithdrawalSchedule()
+    .slice(toMonths(l.plan.withdrawalStartYear), l.calc.getDepletedAtMonth())
+    .filter((m) => m > 0 || covered);
   return beforeRunningDry.length > 0 ? beforeRunningDry : l.withdrawals;
 };
 
@@ -310,9 +314,7 @@ const fixedWithdrawalRange = (l: Lane): string => {
   if (l.withdrawals.length === 0) return "N/A";
   const paid = paidRange(l);
   const notes = [`${formatCurrency(l.plan.monthlyWithdrawal)}/mo spendable`];
-  if (l.plan.cashflows?.some((c) => c.kind === "income")) {
-    notes.push("net of income");
-  }
+  if (hasIncome(l)) notes.push("net of income");
   if (l.plan.spendingKeepsPace) notes.push("indexed");
   return `${moRange(paid)} drawn nominal (${notes.join(", ")})`;
 };
@@ -688,17 +690,42 @@ export default function InvestmentCalculatorModern({
     useJsonMemo(guideInput({ A: laneA, B: laneB }, mcLanes, toggles, chances)),
   );
 
-  /* ---------------- Target Value ---------------- */
+  /* ---------------- Target Value Handlers ---------------- */
+
+  /**
+   * Commits the lane's goal along with the fixed withdrawal that reaches it,
+   * where the mode offers one, atomically. The decision itself is
+   * solveLaneTarget's, in lane-model; this is the state write it produces.
+   * No other slider is ever part of it.
+   */
+  const solveTarget = useCallback(
+    (lane: Lane, target: number) => {
+      const solved = solveLaneTarget(lane, target, toggles);
+      // Through the same range the import gate applies, like every other
+      // write here: a goal typed past the sanity limit must not come back
+      // from a reload as a different number
+      setSliders((prev) => ({
+        ...prev,
+        ...Object.fromEntries(
+          Object.entries(solved).map(([key, value]) => [
+            key,
+            clampSlider(key as SliderKey, value),
+          ]),
+        ),
+      }));
+    },
+    [toggles, setSliders],
+  );
 
   // One handler per lane instead of a closure built during render, so a panel
   // is handed the same function until its own lane changes.
   const handleTargetA = useCallback(
-    (target: number) => updateSlider("targetValueA", storedGoal(laneA, target)),
-    [updateSlider, laneA],
+    (target: number) => solveTarget(laneA, target),
+    [solveTarget, laneA],
   );
   const handleTargetB = useCallback(
-    (target: number) => updateSlider("targetValueB", storedGoal(laneB, target)),
-    [updateSlider, laneB],
+    (target: number) => solveTarget(laneB, target),
+    [solveTarget, laneB],
   );
 
   /* ---------------- Plan Checks ---------------- */
@@ -734,6 +761,10 @@ export default function InvestmentCalculatorModern({
       // in, not what its stop year says it would pay in if it paid anything
       const contributing = p.monthlyContribution > 0;
       const depletedAt = l.calc.getDepletedAtMonth();
+      // Re-derived from the plan on every render (see Lane.targetCapped), so
+      // it is never a stale memory of an earlier solve: the withdrawal sits
+      // at the bound that would help and the plan still misses the goal
+      const capped = l.targetCapped ? " (capped)" : "";
       return [
         ...(toggles.advanced
           ? [
@@ -812,9 +843,9 @@ export default function InvestmentCalculatorModern({
         {
           label: `(${id}) Target Reached`,
           value: l.targetReached
-            ? `${l.targetReached.x.getFullYear()} (yr ${yearsFromToday(today, l.targetReached.x)})`
+            ? `${l.targetReached.x.getFullYear()} (yr ${yearsFromToday(today, l.targetReached.x)})${capped}`
             : l.displayTarget > 0
-              ? `> ${p.yearsOfGrowth} yrs`
+              ? `> ${p.yearsOfGrowth} yrs${capped}`
               : "N/A",
         },
         ...(toggles.advanced

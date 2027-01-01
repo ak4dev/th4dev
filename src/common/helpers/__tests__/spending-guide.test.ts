@@ -30,6 +30,7 @@ import { buildLanes } from "../lane-model";
 import { runMonteCarlo, toMcParams } from "../lane-monte-carlo";
 import { simulateAll, type MonteCarloParams } from "../monte-carlo";
 import {
+  describeLasting,
   describeMost,
   furthest,
   guideInput,
@@ -485,6 +486,54 @@ describe("guideInput", () => {
 });
 
 /* ---------- Share of balance ---------- */
+
+describe("what an answer says it is about", () => {
+  const plan = (targetValueA: number, over: Partial<TogglesState> = {}) =>
+    buildLanes(
+      {
+        sliders: { ...DEFAULT_SLIDERS, yearsOfGrowthA: 20, targetValueA },
+        inputs: { ...DEFAULT_INPUTS, currentAmountA: "500000" },
+        toggles: {
+          ...DEFAULT_TOGGLES,
+          advanced: true,
+          spendingGuide: true,
+          ...over,
+        },
+      },
+      TODAY,
+    );
+  const asked = (lanes: ReturnType<typeof plan>): GuideInput => {
+    const mc = { volatility: 18, seed: 11, returnModel: "normal" as const };
+    return guideInput(
+      lanes,
+      { a: toMcParams(lanes.A, mc), b: toMcParams(lanes.B, mc) },
+      { ...DEFAULT_TOGGLES, advanced: true, spendingGuide: true },
+      { target: 90, cut: 80, raise: 95 },
+    )!;
+  };
+
+  it("names the goal it was worked out for, whatever the control says by now", () => {
+    // The answer on screen while the next is being worked out. Read off the
+    // lane, the new goal stood beside the old one's chance
+    const question = asked(plan(300_000));
+    for (const now of [300_000, 900_000, 0]) {
+      expect(describeLasting(plan(now).A, question)).toBe(
+        "lasts to the end of its 20 years and leaves $300,000",
+      );
+    }
+    expect(describeLasting(plan(900_000).A, asked(plan(0)))).toBe(
+      "lasts to the end of its 20 years",
+    );
+  });
+
+  it("names it in the dollars on screen, as the control does", () => {
+    const { A } = plan(300_000, { showInflation: true });
+    expect(describeLasting(A, asked(plan(300_000)))).toBe(
+      `lasts to the end of its 20 years and leaves $${A.displayTarget.toLocaleString("en-US")} in today's dollars`,
+    );
+    expect(A.displayTarget).toBe(Math.round(300_000 / 1.025 ** 20));
+  });
+});
 
 describe("what a share-of-balance rule says of itself", () => {
   /** No growth, so the balance at the review is the opening one less a year */

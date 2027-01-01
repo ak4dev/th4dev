@@ -129,14 +129,14 @@ export interface EarlyAccess {
  * ONE plan, in ONE vocabulary.
  *
  * Every engine in the app simulates these same quantities - the deterministic
- * InvestmentCalculator, the Monte Carlo paths, the Spending Guide - and this is
- * the single authoritative description of each of them. The same field used to
- * carry a different name in every module (`yearWithdrawalsBegin` in the engine
- * against `withdrawalStartYear` in Monte Carlo and in the slider map;
- * `depreciationRate` here against `inflationRate` in the FIRE panel), so a
- * hand-written adapter stood between two engines that were being handed the
- * identical plan, and every new parameter had to be threaded through four
- * shapes before it reached them all.
+ * InvestmentCalculator, the Monte Carlo paths, the target solver, the Spending
+ * Guide - and this is the single authoritative description of each of them. The
+ * same field used to carry a different name in every module
+ * (`yearWithdrawalsBegin` in the engine against `withdrawalStartYear` in Monte
+ * Carlo and in the slider map; `depreciationRate` here against `inflationRate`
+ * in the FIRE panel), so a hand-written adapter stood between two engines that
+ * were being handed the identical plan, and every new parameter had to be
+ * threaded through four shapes before it reached them all.
  *
  * The names are the ones ALREADY PERSISTED as slider keys, so adopting them
  * needed no state migration. Percentages are percentages, never decimal
@@ -149,8 +149,10 @@ export interface EarlyAccess {
  * deliberate exceptions, and each says so itself.
  *
  * What is deliberately NOT here:
- * - the Target Value. It is something to compare an ending with, not an input
- *   to any simulation, so nothing a plan reaches can depend on it.
+ * - the Target Value, and the most a target may raise the withdrawal to
+ *   (`Lane.withdrawalSolveMax`). They drive and bound the target solver's
+ *   search; neither is an input to any simulation, so they travel as arguments
+ *   to the solver rather than riding along in every consumer of a plan.
  * - the Advanced and Inflated switches. The hub resolves the mode once, when
  *   it builds the plan, and names the display track once, when it renders one.
  *   A calculation that takes a display flag is a calculation whose answer

@@ -31,7 +31,7 @@ const FEATURES: ReadonlyArray<{
       ],
       [
         "Target value",
-        "mark a goal and see the first year the plan reaches it. The Spending Guide can be asked to leave it behind.",
+        "mark a goal and see the first year the plan reaches it. With fixed withdrawals, the app also works out the monthly amount that lands on it.",
       ],
       ["Rollover", "move A's ending balance into B in the year A finishes."],
       [

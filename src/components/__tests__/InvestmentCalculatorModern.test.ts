@@ -386,8 +386,8 @@ describe("the totals box is the popover trigger", () => {
  * prints compared against an exact expected value.
  *
  * It exists because all of the hub's engine-to-UI wiring
- * - buildLane, buildLanes, the Monte Carlo orchestration,
- * laneRows and mcRows - is private to
+ * - buildLane, buildLanes, targetSolvesWithdrawal, the Monte Carlo
+ * orchestration, laneRows and mcRows - is private to
  * InvestmentCalculatorModern.tsx and can only be reached
  * through rendered output. A refactor that moves those
  * parts into their own modules is a large mechanical
@@ -509,9 +509,9 @@ interface GoldenPlan {
   targets: [string | undefined, string | undefined];
   /**
    * The top of each lane's Target Value slider: the lane's own no-withdrawal
-   * balance where it has a fixed withdrawal, its projection elsewhere. It was
-   * once the balance at a 30% return and a $5,000 contribution, so it is
-   * pinned here.
+   * balance where the target solves the withdrawal, its projection elsewhere.
+   * It was once the balance at a 30% return and a $5,000 contribution, so it
+   * is pinned here.
    */
   spans: [string | undefined, string | undefined];
   /** Every Info-panel row, in order, with its exact value */
@@ -585,8 +585,8 @@ const GOLDEN_PLANS: GoldenPlan[] = [
     // near $770,000 nominal, which 25 years of 3% inflation deflates to this
     totals: ["$367,704", "$192,787"],
     targets: ["", ""],
-    // A share-of-balance rule replaces the fixed withdrawal, so there is no
-    // smaller one that would leave more and the slider spans the projection
+    // A share-of-balance rule replaces the fixed withdrawal, so the target
+    // moves nothing and the slider spans the projection
     spans: ["367704", "192787"],
     info: {
       "(A) Withdrawal Start": "+0 mo",
@@ -919,6 +919,15 @@ describe("Cashflows", () => {
     expect(rows["(B) Cashflows"]).toBeUndefined();
   });
 
+  it("says the account sells nothing in a month that income covers", () => {
+    // It rises past $4,000 in year 8, and the month before it does the account
+    // still sells a few dollars: that is not the least it ever sells
+    const rising = { ...pension, amount: 3_300, indexed: true };
+    expect(infoRows(dated([rising]))["(A) Withdrawal"]).toBe(
+      "$0–$4,000/mo drawn nominal ($4,000/mo spendable, net of income)",
+    );
+  });
+
   it("dates the first withdrawal when the account first pays one", () => {
     // Six years of income that covers it, from today
     const rows = infoTable(
@@ -1012,6 +1021,27 @@ describe("Spending Guide", () => {
     expect(text(guided({}, { sliders: { targetValueA: 750_000 } }))).toContain(
       "$3,000 a month lasts to the end of its 30 years and leaves $750,000 in ",
     );
+  });
+
+  it("leaves the target slider setting the withdrawal, and says how likely that is", () => {
+    const setSliders = vi.fn<(update: unknown) => void>();
+    guided({}, { setSliders });
+    dragSliderNamed("Investment A Target Value", 750_000);
+    const update = setSliders.mock.calls[0]?.[0] as (
+      prev: Record<string, number>,
+    ) => Record<string, number>;
+    const { monthlyWithdrawalA, targetValueA } = update({ ...spending });
+    expect(targetValueA).toBe(750_000);
+    // What the plan line can pay and still end there, which is more than most
+    // simulated markets can: the two tools answer different questions
+    expect(monthlyWithdrawalA).toBeGreaterThan(5_500);
+    const html = text(
+      guided({}, { sliders: { monthlyWithdrawalA, targetValueA } }),
+    );
+    expect(html).toContain(
+      `$${monthlyWithdrawalA.toLocaleString("en-US")} a month lasts to the end of its 30 years and leaves $750,000 in `,
+    );
+    expect(html).toContain("That is under your 80% line, so cut it now.");
   });
 
   it("puts the rule's own changes in dollars, and simulates nothing for it", () => {
@@ -1149,6 +1179,14 @@ describe("a small but real chance of running out is not rounded to zero", () => 
   });
 });
 
+/*
+ * The "(capped)" annotation is derived from the lane on every render, so a
+ * static render of the sliders a solve stored shows it. It is pinned below
+ * along with the rest of what the solve decided, which is the part a
+ * refactor would break: which sliders the update touches, the lane it
+ * touches them on, and the goal it stores.
+ */
+
 /** Drags lane A's Target Value and returns the slider update the hub wrote */
 const dragTarget = (fixture: PlanFixture, target: number) => {
   const setSliders = vi.fn<(update: unknown) => void>();
@@ -1170,13 +1208,17 @@ const dragTarget = (fixture: PlanFixture, target: number) => {
   return { before, after, changed };
 };
 
-describe("a goal the plan cannot reach", () => {
+describe("solving for an unreachable target", () => {
   const { after, changed } = dragTarget(UNREACHABLE_TARGET_PLAN, 90_000_000);
 
-  it("is written as asked, and nothing else with it", () => {
-    // The $90,000,000 that was asked for, not the balance the plan reaches.
-    // The withdrawal, the contribution and the return are the user's own.
-    expect(changed).toEqual({ targetValueA: 90_000_000 });
+  it("writes the goal as asked and zeroes the withdrawal, nothing more", () => {
+    expect(changed).toEqual({
+      // The one input a target may move, at the bound that helps most
+      monthlyWithdrawalA: 0,
+      // The $90,000,000 that was asked for, not the balance the plan reaches.
+      // The $200 contribution and 7% return are the user's own and survive.
+      targetValueA: 90_000_000,
+    });
   });
 
   it("stores exactly what the Target Value control shows", () => {
@@ -1189,12 +1231,21 @@ describe("a goal the plan cannot reach", () => {
     );
   });
 
-  it("is reported as past the end of the plan", () => {
+  it("moves lane B's sliders not at all", () => {
+    expect(Object.keys(changed).filter((key) => key.endsWith("B"))).toEqual([]);
+  });
+
+  it("prints the goal as capped once the withdrawal is at 0 and it is still missed", () => {
     expect(
       infoValue(
         renderPlan(UNREACHABLE_TARGET_PLAN, { sliders: after }),
         "(A) Target Reached",
       ),
+    ).toBe("> 20 yrs (capped)");
+    // With the fixture's own $1,000 withdrawal the goal is missed but the
+    // withdrawal could still be cut, so it is not capped
+    expect(
+      infoValue(renderPlan(UNREACHABLE_TARGET_PLAN), "(A) Target Reached"),
     ).toBe("> 20 yrs");
   });
 });
@@ -1249,34 +1300,70 @@ describe("FIRE compounds the pot it was handed", () => {
   });
 });
 
-describe("the Target Value control moves no input", () => {
+describe("the Target Value control moves no input but the withdrawal", () => {
   /*
    * The regression this pins: a target used to raise the assumed return in
    * basic mode, and zero the withdrawal, max the contribution and then raise
    * the return in advanced mode, so one slider drag rewrote the plan and its
-   * ending balance with it. In every mode the update carries the goal alone.
+   * ending balance with it. In every mode the update may carry the goal and
+   * - only where a fixed withdrawal is on screen - that withdrawal.
    */
-  const modes: [string, PlanFixture][] = [
-    ["basic mode", BASIC_MODE_PLAN],
-    ["advanced mode with fixed withdrawals", FIXED_WITHDRAWAL_PLAN],
-    ["advanced mode with a share of the balance", DYNAMIC_POLICY_PLAN],
+  const modes: [string, PlanFixture, string[]][] = [
+    ["basic mode", BASIC_MODE_PLAN, ["targetValueA"]],
+    [
+      "advanced mode with fixed withdrawals",
+      FIXED_WITHDRAWAL_PLAN,
+      ["monthlyWithdrawalA", "targetValueA"],
+    ],
+    [
+      "advanced mode with a share of the balance",
+      DYNAMIC_POLICY_PLAN,
+      ["targetValueA"],
+    ],
   ];
 
-  for (const [mode, fixture] of modes) {
-    for (const target of [1, 12_345, 750_000, 50_000_000]) {
-      it(`writes the goal alone for ${target} in ${mode}`, () => {
-        const { after, changed } = dragTarget(fixture, target);
-        expect(Object.keys(changed)).toEqual(["targetValueA"]);
-        // And the goal round-trips through the display track exactly
-        expect(
-          inputValue(
-            renderPlan(fixture, { sliders: after }),
-            "Investment A Target Value",
-          ),
-        ).toBe(String(target));
-      });
-    }
+  for (const [mode, fixture, allowed] of modes) {
+    describe(mode, () => {
+      for (const target of [12_345, 750_000, 50_000_000]) {
+        it(`writes only ${allowed.join(" and ")} for a goal of ${target}`, () => {
+          const { before, after, changed } = dragTarget(fixture, target);
+          // The goal always; the withdrawal only where it is on screen and
+          // the solve had to move it
+          expect(Object.keys(changed).sort()).toEqual(
+            changed["monthlyWithdrawalA"] !== undefined
+              ? allowed
+              : ["targetValueA"],
+          );
+          // The assumed return and the contribution are the user's own
+          expect(after["projectedGainA"]).toBe(before["projectedGainA"]);
+          expect(after["monthlyContributionA"]).toBe(
+            before["monthlyContributionA"],
+          );
+          // And the goal round-trips through the display track exactly
+          expect(
+            inputValue(
+              renderPlan(fixture, { sliders: after }),
+              "Investment A Target Value",
+            ),
+          ).toBe(String(target));
+        });
+      }
+    });
   }
+
+  it("can be lowered all the way down: the goal is stored, never snapped back", () => {
+    // A goal far below what the plan reaches. The withdrawal rises to meet
+    // it as far as it can, and the goal itself stays at $1
+    const { before, changed } = dragTarget(FIXED_WITHDRAWAL_PLAN, 1);
+    expect(changed["targetValueA"]).toBe(1);
+    expect(changed["monthlyWithdrawalA"]).toBeGreaterThan(
+      before["monthlyWithdrawalA"],
+    );
+    expect(Object.keys(changed).sort()).toEqual([
+      "monthlyWithdrawalA",
+      "targetValueA",
+    ]);
+  });
 });
 
 describe("the risk row names the account it measures", () => {

@@ -35,7 +35,7 @@ import {
   dynamicMonthlyWithdrawal,
   type ReviewContext,
 } from "./investment-growth-calculator";
-import { isDynamic, isTool, type Lane } from "./lane-model";
+import { isDynamic, isTool, shownGoal, type Lane } from "./lane-model";
 import { pairing, type McInput } from "./lane-monte-carlo";
 import {
   drawMarkets,
@@ -151,6 +151,10 @@ export const guideInput = (
  * of running out beside it. And not "lasts 30 years", because a withdrawal that
  * starts in year 10 has twenty to go.
  *
+ * Everything it says is of the plan that was ASKED about. The lane is already
+ * the next one while its answer is being worked out, and a new goal read off it
+ * stood beside the last one's chance: "leaves $900,000 in 90%" where it was 82.
+ *
  * @param s - The verb's ending, empty for "does not last"
  */
 export function describeLasting(
@@ -158,14 +162,15 @@ export function describeLasting(
   input: GuideInput,
   s: "s" | "" = "s",
 ): string {
-  const { id } = lane;
+  const { id, track } = lane;
+  const asked = id === "A" ? input.a : input.b;
   const goal =
     input.goals[id] > 0
-      ? ` and leave${s} ${formatCurrency(lane.displayTarget)}${lane.track === "real" ? " in today's dollars" : ""}`
+      ? ` and leave${s} ${formatCurrency(shownGoal(input.goals[id], asked, track))}${track === "real" ? " in today's dollars" : ""}`
       : "";
   return id === "A" && rollsOver(input)
     ? `last${s} until it rolls into B${goal}, with B lasting after it,`
-    : `last${s} to the end of its ${(id === "A" ? input.a : input.b).yearsOfGrowth} years${goal}`;
+    : `last${s} to the end of its ${asked.yearsOfGrowth} years${goal}`;
 }
 
 /** A suggested withdrawal in words: past what a box can hold it is a minimum */

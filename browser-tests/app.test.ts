@@ -295,6 +295,51 @@ describe("entering amounts", () => {
   });
 });
 
+describe("a target", () => {
+  /** What the plan ends on, off the totals under the panels */
+  const ending = async (page: Page) =>
+    (await page
+      .getByText(/^Investment A after/)
+      .locator("..")
+      .textContent())!
+      .split("Investment")[0]
+      .replace(/\D/g, "");
+
+  it("moves the withdrawal as its slider is moved, and the plan ends on it", async () => {
+    // With and without the other tool that can set the same withdrawal. It was
+    // once taken off the slider for being that tool's job, and every test of
+    // the day passed: they had been changed with it
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced");
+    await enter(page, "Investment A Current Amount", "500000");
+    const thumb = page.getByRole("slider", {
+      name: "Investment A Target Value slider",
+    });
+    const withdrawal = box(page, "Investment A Monthly Withdrawal");
+    for (const tool of ["", "Spending Guide"]) {
+      if (tool) await turnOn(page, tool);
+      await thumb.focus();
+      await thumb.press("End");
+      expect(Number(await withdrawal.inputValue())).toBeLessThan(50);
+      const unspent = Number(await ending(page));
+      let last = Number(await withdrawal.inputValue());
+      for (let i = 0; i < 3; i++) {
+        await thumb.press("PageDown");
+        const now = Number(await withdrawal.inputValue());
+        expect(now).toBeGreaterThan(last);
+        last = now;
+      }
+      const goal = Number(
+        await box(page, "Investment A Target Value").inputValue(),
+      );
+      expect(goal).toBeLessThan(unspent);
+      // A dollar a month is worth about $2,300 by the end
+      expect(Math.abs(Number(await ending(page)) - goal)).toBeLessThan(2_300);
+    }
+  });
+});
+
 describe("a rollover on the chart", () => {
   /** The ends of each of B's curves, in the chart's own pixels */
   const curvesOfB = (page: Page) =>

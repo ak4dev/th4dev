@@ -3,8 +3,9 @@
  *
  * Everything the calculator derives from one lane's
  * stored sliders, inputs and toggles - the advanced-mode
- * boundary, the horizon clamps, the rollover fit test
- * and the target span - in one pure module.
+ * boundary, the horizon clamps, the rollover fit test,
+ * the target span and the withdrawal solve - in one
+ * pure module.
  *
  * It lived inside the calculator page, where the only way
  * to reach it was to render the page and read the markup
@@ -14,9 +15,15 @@
  * ================================================== */
 
 import { InvestmentCalculator, toMonths } from "./investment-growth-calculator";
+import {
+  evaluateWithdrawal,
+  noWithdrawalBalance,
+  solveForTarget,
+} from "./solve-for-target";
 import { displayTrack, endingBalance } from "./growth-rows";
 import { laneCashflows, type Cashflow } from "./cashflow-manager";
 import { parseAmountInput } from "./format";
+import { planFlows } from "./plan-flows";
 import {
   DEFAULT_PROJECTED_GAIN,
   DEFAULT_YEARS_OF_GROWTH,
@@ -33,7 +40,11 @@ import {
   SLIDER_LIMITS,
   laneKey,
 } from "../constants/app-constants";
-import type { LaneId, SliderBaseKey } from "../constants/app-constants";
+import type {
+  LaneId,
+  SliderBaseKey,
+  SliderKey,
+} from "../constants/app-constants";
 import type {
   DisplayTrack,
   FeatureToggles,
@@ -78,9 +89,8 @@ export interface Lane {
   draws: boolean;
   /**
    * Span of the Target Value slider, in display units: the ending balance
-   * with no withdrawal where the plan has a fixed one, which is the most the
-   * Spending Guide could be asked to leave, and the lane's own projection
-   * everywhere else. Never a balance some OTHER plan could reach.
+   * with no fixed withdrawal where the target solves one, and the lane's own
+   * projection everywhere else. Never a balance some OTHER plan could reach.
    */
   maxTarget: number;
   /** Span of this lane's withdrawal, floor and ceiling controls */
@@ -98,6 +108,38 @@ export interface Lane {
    * withdrawal carries no scale.
    */
   balanceAtStart: number;
+  /**
+   * The largest withdrawal a GOAL may set, which is deliberately not the span
+   * of the control. The span closes over the three stored withdrawal figures
+   * so their thumbs stay on their own track (see withdrawalMax), which made
+   * it useless as the solver's ceiling: whenever the withdrawal was the
+   * largest of the three, the ceiling WAS the value being solved for, the
+   * solve came back with the figure it started from, and the update dropped
+   * it as unchanged - so the Target Value thumb moved and nothing else did,
+   * with nothing on screen saying why. On a $3,000,000 plan drawing $50,000
+   * from year 10 that silence covered the lower 42% of the Target track; on a
+   * $500,000 plan with $25,000 typed in and drawn from year 18, 82%.
+   *
+   * This bound is read off the PLAN instead: the most the rate slider could
+   * ever draw from the balance the plan is holding when withdrawals BEGIN.
+   * That is the same 20% of a balance withdrawalMax uses, moved from the
+   * opening balance to the one actually being spent, and the move is the
+   * whole fix: $500,000 left alone for eighteen years is $2,800,000 by the
+   * time it is drawn, so the plan can plainly justify $46,667/mo, not the
+   * $8,333/mo its opening balance suggests. A plan that draws from year 0
+   * gets exactly the figure it gets today. Dated income comes on top, because
+   * it pays for the withdrawal before the account does.
+   *
+   * It never sits below withdrawalMax, so a goal drag can never spend down a
+   * withdrawal the user typed in and leave them a smaller one they did not.
+   * And the balance it reads is fixed before the first withdrawal is taken,
+   * so writing a solved withdrawal does not move this bound: dragging the
+   * goal to the same place twice gives the same answer twice, rather than
+   * ratcheting the withdrawal up on every pass of the thumb - which is what
+   * any bound defined as a multiple of the stored figure does, and it does it
+   * within a single drag, since every intermediate value of the thumb solves.
+   */
+  withdrawalSolveMax: number;
   /** The Target Value as it is stored: what to end with, in nominal dollars; 0 for none */
   goal: number;
   /**
@@ -108,6 +150,14 @@ export interface Lane {
   displayTarget: number;
   /** Display units per nominal dollar at the horizon: 1 on the nominal track */
   deflator: number;
+  /**
+   * True when the goal is missed and the withdrawal - the one input a target
+   * may move - can do no more about it: no withdrawal a goal may set would end
+   * the plan any closer. Only ever true where the target solves the
+   * withdrawal, and re-derived from the plan on every build, so it can never be
+   * a stale memory of an earlier solve.
+   */
+  targetCapped: boolean;
   targetStep: number;
   targetReached?: LineGraphEntry;
   /**
@@ -158,15 +208,49 @@ export const isDynamic = (t: TogglesState) =>
   isTool(t, "spendingGuide") && t.dynamicWithdrawal;
 export const isRollover = (t: TogglesState) => isTool(t, "rollover");
 
-/** What the plan would end with on `track` if it never made its withdrawal */
-export const noWithdrawalBalance = (
-  plan: PlanInputs,
+/**
+ * Whether a target solves the fixed monthly withdrawal, which is the ONE
+ * input a goal may move. It is on screen only in advanced mode without a
+ * share-of-balance rule; everywhere else the target is a marker - the dashed
+ * line on the chart and the "Target Reached" row - and moves nothing.
+ *
+ * The assumed return and the contribution are never levers. A solver that
+ * moved them once turned a slider drag into a 20% return assumption and a
+ * $5,000/mo contribution the user had not chosen, and the ending balance
+ * along with them.
+ *
+ * The Spending Guide sets the same withdrawal from a different question, and
+ * does not replace this one: a target asks what the plan line can pay and
+ * still end there, the guide what most simulated markets can. Taking this away
+ * as a duplicate of it left the slider moving nothing at all.
+ */
+export const targetSolvesWithdrawal = (t: TogglesState): boolean =>
+  t.advanced && !isDynamic(t);
+
+/**
+ * Today's dollars per nominal dollar at the end of a plan: its own Fisher
+ * factor at its horizon, (1 + yearlyInflation / 100) ^ -yearsOfGrowth, computed
+ * exactly as the engine deflates its final checkpoint. It used to be read off
+ * the ratio of the two floored ending balances, which drifted by a few parts in
+ * ten million with every solve and so moved a stored goal by a dollar or two
+ * each time it was converted; a drained plan gave it nothing to read at all.
+ */
+const horizonDeflator = ({
+  inflationPct,
+  yearsOfGrowth,
+}: Pick<PlanInputs, "inflationPct" | "yearsOfGrowth">): number =>
+  Math.pow(
+    1 + inflationPct / PERCENTAGE_DIVISOR,
+    -toMonths(yearsOfGrowth) / MONTHS_PER_YEAR,
+  );
+
+/** A goal, which is stored nominal, in the units `track` shows it in */
+export const shownGoal = (
+  goal: number,
+  plan: Pick<PlanInputs, "inflationPct" | "yearsOfGrowth">,
   track: DisplayTrack,
 ): number =>
-  new InvestmentCalculator({
-    ...plan,
-    monthlyWithdrawal: 0,
-  }).calculateGrowth()[track];
+  track === "real" ? Math.round(goal * horizonDeflator(plan)) : goal;
 
 export function buildLane(
   id: LaneId,
@@ -329,44 +413,54 @@ export function buildLane(
   const withdrawals = calc.getWithdrawalSchedule().filter((m) => m > 0);
   const earlyDraws = calc.getEarlyDrawSchedule().filter((m) => m > 0);
 
-  // Targets are stored nominal. The deflator that converts one into display
-  // units is this lane's own Fisher factor at its horizon,
-  // (1 + yearlyInflation / 100) ^ -yearsOfGrowth, computed exactly as the
-  // engine deflates its final checkpoint. It used to be read off the ratio of
-  // the two floored ending balances, which drifted by a few parts in ten
-  // million with every solve and so moved a stored goal by a dollar or two
-  // each time it was converted; a drained plan gave it nothing to read at all.
-  const deflator = Math.pow(
-    1 + plan.inflationPct / PERCENTAGE_DIVISOR,
-    -toMonths(years) / MONTHS_PER_YEAR,
-  );
-  const toDisplay = (nominal: number) =>
-    track === "real" ? Math.round(nominal * deflator) : nominal;
+  const deflator = horizonDeflator(plan);
 
-  // The target slider spans THIS plan: up to its no-withdrawal balance where a
-  // fixed withdrawal could leave more by being smaller, and its own projection
-  // otherwise. It used to span the balance with every lever at its most
-  // favourable bound (a 30% return, a $5,000 contribution), about $72,000,000
-  // for the default plan, which put the user's actual projection at 0.3% of the
-  // track and made every touch of the thumb a demand for a different plan. A
-  // goal above the span can still be typed; the thumb just sits at the end.
-  const maxTarget = Math.max(
-    t.advanced && !dynamic ? noWithdrawalBalance(plan, track) : total,
-    total,
-    1,
-  );
+  // The target slider spans THIS plan: up to its no-withdrawal balance where
+  // the target solves the withdrawal, and its own projection otherwise. It
+  // used to span the balance with every lever at its most favourable bound
+  // (a 30% return, a $5,000 contribution), about $72,000,000 for the default
+  // plan, which put the user's actual projection at 0.3% of the track and
+  // made every touch of the thumb a demand for a different plan. A goal
+  // above the span can still be typed; the thumb just sits at the end.
+  const solves = targetSolvesWithdrawal(t);
+  const unspent = solves ? noWithdrawalBalance(plan, track) : total;
+  const maxTarget = Math.max(unspent, total, 1);
   // As stored, not clamped: the control shows the goal the user set even
   // when the plan does not reach it, and the info row says that it does not
   const goal = s[key("targetValue")] || 0;
-  const displayTarget = toDisplay(goal);
+  const displayTarget = shownGoal(goal, plan, track);
   const annualWithdrawal = (withdrawals[0] ?? 0) * 12;
   // The unclamped rate leg, against what the policy actually paid first. Both
   // in nominal dollars at the withdrawal's own month, which is where the
   // engine evaluates the policy.
   const firstDrawMonth =
     calc.getFirstDrawMonth() ?? toMonths(plan.withdrawalStartYear);
-  const balanceAtStart =
-    monthlyMatrix[firstDrawMonth - 1]?.nominal ?? initialAmount;
+  const balanceBefore = (month: number) =>
+    monthlyMatrix[month - 1]?.nominal ?? initialAmount;
+  const balanceAtStart = balanceBefore(firstDrawMonth);
+  // See Lane.withdrawalSolveMax. The ceiling a GOAL may raise the withdrawal
+  // to: withdrawalMax's own shape, read off the balance the plan draws from
+  // rather than the one it opened with, so a plan that waits eighteen years
+  // before spending is not held to what its opening balance could have paid.
+  //
+  // Read when withdrawals BEGIN, not when the account first pays one. Dated
+  // income can put the first payment off, and how long it does depends on the
+  // withdrawal, so a bound read there would move with every solve.
+  const startMonth = toMonths(plan.withdrawalStartYear);
+  const withdrawalSolveMax = Math.min(
+    MAX_MONTHLY_WITHDRAWAL_LIMIT,
+    Math.max(
+      withdrawalMax,
+      Math.ceil(
+        (balanceBefore(startMonth) * MAX_WITHDRAWAL_RATE) /
+          PERCENTAGE_DIVISOR /
+          MONTHS_PER_YEAR +
+          (plan.cashflows
+            ? Math.max(0, ...planFlows(plan).income.slice(startMonth))
+            : 0),
+      ),
+    ),
+  );
   const rateLeg = plan.dynamicWithdrawal
     ? (balanceAtStart * plan.dynamicWithdrawal.ratePct) /
       PERCENTAGE_DIVISOR /
@@ -393,12 +487,18 @@ export function buildLane(
   //
   // Conversion noise, not a miss. The engine floors each track's balance
   // separately and a goal is converted between tracks by rounding, so a goal
-  // set to the ending balance on one track can sit a dollar above it on the
-  // other. That must still read as reached; anything further above the balance
-  // is a real miss, whatever the horizon, and with no inflation the two tracks
-  // are one and nothing is tolerated.
-  const slack = deflator === 1 ? 0 : 1;
-  const reaches = (balance: number) => balance + slack >= displayTarget;
+  // set to the ending balance on one track can differ from it on the other:
+  // by at most one dollar ABOVE it, either way, and BELOW it by one real
+  // dollar on the inflated track or, on the nominal track, by what one real
+  // dollar is worth at the horizon, 1 / deflator (about $10 at 6% over 40
+  // years). With no inflation the two tracks are one and nothing is
+  // tolerated. A goal that close to the balance must still read as reached
+  // and must not read as capped; a goal further above the balance is a real
+  // miss, whatever the horizon.
+  const exact = deflator === 1;
+  const slackAbove = exact ? 0 : 1;
+  const slackBelow = exact ? 0 : track === "real" ? 1 : Math.ceil(1 / deflator);
+  const reaches = (balance: number) => balance + slackAbove >= displayTarget;
   // A plan too short to record a year (the Years slider at 0) still holds
   // its opening balance today, which reaches a goal at or below it now
   const targetReached =
@@ -408,6 +508,17 @@ export function buildLane(
           ? { x: today, nominal: ends.nominal, real: ends.real }
           : undefined))
       : undefined;
+  // Asked of the plan rather than worked out from its dates: a withdrawal at
+  // its bound, one that begins at the horizon, one that finds the pot empty
+  // every month and one that dated income pays for all look different and are
+  // the same question. Would any other withdrawal a goal may set end closer?
+  const targetCapped =
+    solves &&
+    displayTarget > 0 &&
+    (reaches(total)
+      ? total > displayTarget + slackBelow &&
+        evaluateWithdrawal(plan, track, withdrawalSolveMax) === total
+      : unspent === total);
 
   return {
     id,
@@ -427,6 +538,7 @@ export function buildLane(
       calc.getExpenseSchedule().some((m) => m > 0),
     maxTarget,
     withdrawalMax,
+    withdrawalSolveMax,
     firstDrawMonth,
     balanceAtStart,
     goal,
@@ -436,6 +548,7 @@ export function buildLane(
     targetStep:
       10 ** Math.max(2, Math.floor(Math.log10(Math.max(total, 1000))) - 1),
     targetReached,
+    targetCapped,
     ceilingBinds,
     growthCoversDraw:
       covers === undefined
@@ -482,22 +595,34 @@ export function buildLanes(
   return { A, B: buildLane("B", ctx, today, roll), rolloverApplied };
 }
 
-/* ---------------- Target Value ---------------- */
+/* ---------------- Target Solver ---------------- */
 
 /**
- * A goal given in display units, as it is stored: nominal, converted by this
- * lane's own deflator. 0, a cleared box, a negative or a non-finite entry is
- * no goal.
+ * The lane's goal (given in display units) and, where the mode offers one,
+ * the fixed withdrawal that reaches it, as ONE slider update.
  *
- * A goal moves NO input, in any mode. It is where the dashed line is drawn and
- * what the Spending Guide leaves behind, and it is held exactly as asked, even
- * when the plan does not reach it. Solvers that moved inputs for it are how a
- * slider drag once became a 20% return assumption and a $5,000/mo contribution
- * the user had not chosen, and how a goal once snapped back to whatever the
- * plan could reach.
+ * The goal is stored EXACTLY as asked, converted to nominal by this lane's
+ * own deflator. It used to be replaced with the balance the solved plan
+ * reached, so a goal below the withdrawal's reach snapped back up and the
+ * user could not lower it past that point. 0, a cleared box, a negative or a
+ * non-finite entry clears the goal and leaves the other sliders where they
+ * are.
+ *
+ * Nothing else ever rides in this update. Basic mode and a share-of-balance
+ * rule have no fixed withdrawal on screen, so there the goal is a marker alone;
+ * the assumed return and the contribution are never touched in any mode.
+ * Whether the plan then reaches the goal is the lane's to report (see
+ * Lane.targetReached and Lane.targetCapped), not a memory kept here.
  */
-export function storedGoal(lane: Lane, target: number): number {
-  if (!(target > 0) || !Number.isFinite(target)) return 0;
+export function solveLaneTarget(
+  lane: Lane,
+  target: number,
+  toggles: TogglesState,
+): Partial<Record<SliderKey, number>> {
+  const targetKey = laneKey("targetValue", lane.id);
+  if (!(target > 0) || !Number.isFinite(target)) {
+    return { [targetKey]: 0 };
+  }
   // A goal is held nominal, so one set in today's dollars is stored as the
   // larger figure it is worth at the horizon - far larger on a long, highly
   // inflationary plan. Past the sanity limit every slider is read back
@@ -506,7 +631,35 @@ export function storedGoal(lane: Lane, target: number): number {
   // stored. Clamping it on the way into state instead left the box showing an
   // unrecognisable figure: at 10% over 100 years a $999,999,999,999 goal
   // converts to 1.4e16, which comes back as $653,613,862,188.
-  const { max } = SLIDER_LIMITS[laneKey("targetValue", lane.id)];
-  const largest = Math.floor(max * lane.deflator);
-  return Math.round(Math.min(target, largest) / lane.deflator);
+  const largestGoal = Math.floor(SLIDER_LIMITS[targetKey].max * lane.deflator);
+  const stored = Math.round(Math.min(target, largestGoal) / lane.deflator);
+  if (!targetSolvesWithdrawal(toggles)) {
+    return { [targetKey]: stored };
+  }
+  // The plan's bound, NOT the span of the withdrawal control. The span has to
+  // close over every stored withdrawal figure or touching one control rewrites
+  // another's value, which made it self-defeating as a solver ceiling: a
+  // withdrawal at the end of its own track was its own ceiling, so the solve
+  // had no headroom, returned the value it started from, and the update
+  // dropped it - the Target thumb moved and the withdrawal did not, silently.
+  // Typing a withdrawal past its track is exactly how a plan lands there, so
+  // the bound failed the plans that most needed solving. See
+  // Lane.withdrawalSolveMax for the figure that replaces it, why it is read
+  // off the balance at the first withdrawal, and why it cannot ratchet.
+  //
+  // A goal is still bounded, and still only ever moves this one input. Where
+  // the bound is what stops it, Lane.targetCapped says so on screen against
+  // the same figure.
+  const monthlyWithdrawal = solveForTarget(
+    lane.plan,
+    target,
+    lane.track,
+    lane.withdrawalSolveMax,
+  );
+  return {
+    ...(monthlyWithdrawal === undefined
+      ? {}
+      : { [laneKey("monthlyWithdrawal", lane.id)]: monthlyWithdrawal }),
+    [targetKey]: stored,
+  };
 }

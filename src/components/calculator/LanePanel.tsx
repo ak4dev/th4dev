@@ -323,8 +323,8 @@ function LanePanel({
           )}
         </>
       )}
-      {/* Goal for the ending balance: a marker, and what the Spending Guide
-          leaves behind. It moves no other control. */}
+      {/* Goal for the ending balance; in advanced fixed-withdrawal mode it also
+          solves the monthly withdrawal (see targetSolvesWithdrawal) */}
       <TargetControl lane={lane} onTarget={onTarget} />
     </PanelContainer>
   );
