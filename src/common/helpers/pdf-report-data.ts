@@ -19,9 +19,6 @@ import type {
   TogglesState,
 } from "../types/types";
 import {
-  DEFAULT_GUIDE_CUT,
-  DEFAULT_GUIDE_RAISE,
-  DEFAULT_GUIDE_TARGET,
   DEFAULT_SEPP_RATE,
   DEFAULT_VOLATILITY,
   MONTHS_PER_YEAR,
@@ -30,16 +27,20 @@ import {
 } from "../constants/app-constants";
 import type { LaneId } from "../constants/app-constants";
 import { formatAbout, formatChance, formatCurrency } from "./format";
-import type { Lane } from "./lane-model";
+import { isTool, type Lane } from "./lane-model";
 import { LANE_CORRELATION } from "./monte-carlo";
+import { grossWithdrawal } from "./plan-time";
 import {
+  askedPlan,
   describeLasting,
   describeMost,
+  guideChances,
   guideSimulates,
   ruleGuide,
-  usedChances,
+  simulates,
   type Guide,
   type GuideInput,
+  type Guardrails,
 } from "./spending-guide";
 
 /* ---------- Types ---------- */
@@ -103,7 +104,7 @@ export function dynamicWithdrawalAssumptions(
 ): PdfKeyValue[] {
   const limit = (amount: number) =>
     taxPct > 0
-      ? `${formatCurrency(amount)}/mo spendable (${formatCurrency(amount / (1 - taxPct / PERCENTAGE_DIVISOR))}/mo drawn)`
+      ? `${formatCurrency(amount)}/mo spendable (${formatCurrency(grossWithdrawal(amount, taxPct))}/mo drawn)`
       : `${formatCurrency(amount)}/mo`;
   return [
     {
@@ -231,15 +232,33 @@ const initialWithdrawalRateRow = (l: AssumptionLane): PdfKeyValue[] => {
 const notModelled = (toggles: TogglesState): string[] =>
   (
     [
-      ["fees", "fees"],
-      ["taxes", "withdrawal tax"],
-      ["monteCarlo", "Monte Carlo"],
+      [toggles.fees, "fees"],
+      [toggles.taxes, "withdrawal tax"],
+      [simulates(toggles), "Monte Carlo"],
     ] as const
-  )
-    .filter(([key]) => !toggles[key])
-    // The guide's figures come from the same simulation, cone or no cone
-    .filter(([key]) => key !== "monteCarlo" || !guideSimulates(toggles))
-    .map(([, name]) => name);
+  ).flatMap(([modelled, name]) => (modelled ? [] : [name]));
+
+/** The balances at which spending is worth changing, and to what */
+const guardrailRows = (
+  id: LaneId,
+  { cut, raise }: Guardrails,
+  when: string,
+): PdfKeyValue[] =>
+  (
+    [
+      ["Cut Below", cut],
+      ["Raise Above", raise],
+    ] as const
+  ).flatMap(([name, rail]) =>
+    rail
+      ? [
+          {
+            label: `(${id}) ${name}`,
+            value: `About ${formatAbout(rail.balance)} ${when}, to about ${formatAbout(rail.withdrawal)}/mo`,
+          },
+        ]
+      : [],
+  );
 
 /**
  * The Spending Guide's answers, as rows of the report. On screen they are
@@ -253,30 +272,15 @@ export function guideMetrics(
   lanes: readonly Lane[],
   latest: { input: GuideInput; answer: Guide } | null,
 ): PdfKeyValue[] {
-  const line = (label: string, when: string, to: number): PdfKeyValue => ({
-    label,
-    value: `${when}, to about ${formatAbout(to)}/mo`,
-  });
   return lanes.flatMap((lane) => {
-    const { id, plan } = lane;
-    if (plan.dynamicWithdrawal) {
-      const { cut, raise } = ruleGuide(lane) ?? {};
-      const at = (balance: number) =>
-        `About ${formatAbout(balance)} at the first review`;
-      return [
-        ...(cut
-          ? [line(`(${id}) Cut Below`, at(cut.balance), cut.withdrawal)]
-          : []),
-        ...(raise
-          ? [line(`(${id}) Raise Above`, at(raise.balance), raise.withdrawal)]
-          : []),
-      ];
+    const { id } = lane;
+    if (lane.plan.dynamicWithdrawal) {
+      return guardrailRows(id, ruleGuide(lane) ?? {}, "at the first review");
     }
     const guide = latest?.answer[id];
     if (!latest || !guide) return [];
     const { input } = latest;
-    const now = (id === "A" ? input.a : input.b).monthlyWithdrawal;
-    const at = (balance: number) => `About ${formatAbout(balance)} today`;
+    const now = askedPlan(input, id).monthlyWithdrawal;
     const lasts = describeLasting(lane, input);
     const inTarget = `in ${input.chances.target}% of simulated markets`;
     return [
@@ -295,24 +299,7 @@ export function guideMetrics(
             ? `None: even $0 does not ${describeLasting(lane, input, "")} ${inTarget}`
             : `${describeMost(guide.withdrawal)} a month ${lasts} ${inTarget}`,
       },
-      ...(guide.cut
-        ? [
-            line(
-              `(${id}) Cut Below`,
-              at(guide.cut.balance),
-              guide.cut.withdrawal,
-            ),
-          ]
-        : []),
-      ...(guide.raise
-        ? [
-            line(
-              `(${id}) Raise Above`,
-              at(guide.raise.balance),
-              guide.raise.withdrawal,
-            ),
-          ]
-        : []),
+      ...guardrailRows(id, guide, "today"),
     ];
   });
 }
@@ -339,15 +326,11 @@ export function planAssumptions(
   toggles: TogglesState,
   sliders: SliderValues,
 ): PdfKeyValue[] {
-  const on = (key: keyof FeatureToggles) => toggles.advanced && toggles[key];
+  const on = (key: keyof FeatureToggles) => isTool(toggles, key);
   // The markets behind a chance of lasting are assumptions like those behind a
   // cone, whichever of the two tools asked for them
-  const simulated = on("monteCarlo") || guideSimulates(toggles);
-  const chances = usedChances({
-    target: sliders.guideTarget ?? DEFAULT_GUIDE_TARGET,
-    cut: sliders.guideCut ?? DEFAULT_GUIDE_CUT,
-    raise: sliders.guideRaise ?? DEFAULT_GUIDE_RAISE,
-  });
+  const simulated = simulates(toggles);
+  const chances = guideChances(sliders);
   const laneRows = (l: AssumptionLane): PdfKeyValue[] => {
     const { id, plan: p } = l;
     return [

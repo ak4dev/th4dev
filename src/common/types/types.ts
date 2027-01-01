@@ -233,9 +233,10 @@ export interface PlanInputs {
    * a plan that is simultaneously told prices rise every year: a $3,000
    * grocery bill held flat for twenty years is a 45% real spending cut the
    * plan never announces, and switching this on moves a stressed plan's
-   * measured ruin from 20.8% to 52.7%. A dynamic policy needs nothing here -
-   * its floor and ceiling are already indexed and its rate leg scales with the
-   * balance - so this governs the fixed withdrawal alone.
+   * measured ruin from 20.8% to 52.7%. A dynamic policy's rate, floor and
+   * ceiling need nothing here - the two limits are already indexed and the rate
+   * leg scales with the balance. What it does govern there is the amount a
+   * `widthPct` leaves in force from one review to the next, which rises too.
    */
   spendingKeepsPace?: boolean;
   /** Draws taken before `withdrawalStartYear`; absent means there are none */
@@ -284,12 +285,6 @@ export interface FeatureToggles {
   cashflows: boolean;
   /** What the plan can pay for a chosen chance of lasting, and when to change it */
   spendingGuide: boolean;
-  /**
-   * The spending rule, inside the Spending Guide: a share of the balance
-   * between a floor and a ceiling when true, the fixed withdrawal when not.
-   * It was a tool of its own first, so its stored name is the older one.
-   */
-  dynamicWithdrawal: boolean;
   /** An effective tax rate on every dollar drawn from a lane */
   taxes: boolean;
   /** Fixed withdrawals are today's-dollars spending and rise with inflation */
@@ -301,10 +296,17 @@ export interface FeatureToggles {
 }
 
 /**
- * Everything the toggles panel persists: the feature switches plus the one
- * member that is not a switch.
+ * Everything the toggles panel persists: the feature switches plus the settings
+ * of two of them, which are not tools and do nothing while theirs is off.
  */
 export interface TogglesState extends FeatureToggles {
+  /**
+   * The spending rule, inside the Spending Guide: a share of the balance
+   * between a floor and a ceiling when true, the fixed withdrawal when not (see
+   * isDynamic). It was a tool of its own first, so its stored name is the older
+   * one.
+   */
+  dynamicWithdrawal: boolean;
   /**
    * Monte Carlo display mode: "combined" (A+B summed) or "individual"
    * (separate bands). Display-only — it chooses how an already-enabled

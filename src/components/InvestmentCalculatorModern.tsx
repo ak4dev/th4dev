@@ -7,10 +7,8 @@ import * as Popover from "@radix-ui/react-popover";
 import { addMonths } from "date-fns/addMonths";
 import { differenceInCalendarMonths } from "date-fns/differenceInCalendarMonths";
 import { styled, keyframes } from "../../stitches.config";
-import {
-  planAnchor,
-  toMonths,
-} from "../common/helpers/investment-growth-calculator";
+import { planAnchor } from "../common/helpers/investment-growth-calculator";
+import { netWithdrawal, toMonths } from "../common/helpers/plan-time";
 import { formatCurrency, formatRisk } from "../common/helpers/format";
 import {
   buildLanes,
@@ -20,7 +18,11 @@ import {
   solveLaneTarget,
   type Lane,
 } from "../common/helpers/lane-model";
-import { guideInput, guideSimulates } from "../common/helpers/spending-guide";
+import {
+  guideChances,
+  guideInput,
+  simulates,
+} from "../common/helpers/spending-guide";
 import { planCaveats, seppChecks } from "../common/helpers/plan-checks";
 import type { SeppCheck } from "../common/helpers/sepp";
 import {
@@ -50,7 +52,7 @@ import BudgetPanel from "./budget/BudgetPanel";
 import CashflowPanel from "./cashflows/CashflowPanel";
 import type { BudgetItem } from "../common/helpers/budget-manager";
 import type { Cashflow } from "../common/helpers/cashflow-manager";
-import { datedTotals } from "../common/helpers/plan-flows";
+import { datedTotals, planFlows } from "../common/helpers/plan-flows";
 import type { ScenarioSnapshot } from "../common/helpers/scenario-manager";
 import {
   DEFAULT_INFLATION_RATE,
@@ -59,9 +61,6 @@ import {
   DEFAULT_FIRE_CURRENT_AGE,
   DEFAULT_FIRE_RETIREMENT_AGE,
   DEFAULT_SEPP_RATE,
-  DEFAULT_GUIDE_TARGET,
-  DEFAULT_GUIDE_CUT,
-  DEFAULT_GUIDE_RAISE,
   MAX_INFLATION_RATE,
   DEFAULT_VOLATILITY,
   MONTE_CARLO_SEED,
@@ -224,9 +223,6 @@ const dateAfterYears = (today: Date, years: number): string =>
 const yearsFromToday = (today: Date, d: Date): number =>
   differenceInCalendarMonths(d, today) / 12;
 
-const hasIncome = (l: Lane): boolean =>
-  l.plan.cashflows?.some((c) => c.kind === "income") ?? false;
-
 /**
  * What a plan actually paid, per month, in NOMINAL dollars - which is what
  * the schedule records whichever display mode the panel is in.
@@ -242,11 +238,12 @@ const hasIncome = (l: Lane): boolean =>
  * left "$1" there: the last dollar a rising pension had yet to cover.
  */
 const paidRange = (l: Lane): number[] => {
-  const covered = hasIncome(l);
+  const start = toMonths(l.plan.withdrawalStartYear);
+  const { income } = planFlows(l.plan);
   const beforeRunningDry = l.calc
     .getWithdrawalSchedule()
-    .slice(toMonths(l.plan.withdrawalStartYear), l.calc.getDepletedAtMonth())
-    .filter((m) => m > 0 || covered);
+    .slice(start, l.calc.getDepletedAtMonth())
+    .filter((paid, i) => paid > 0 || income[start + i] > 0);
   return beforeRunningDry.length > 0 ? beforeRunningDry : l.withdrawals;
 };
 
@@ -277,7 +274,7 @@ const moRange = (values: number[]): string => {
 const spendableNote = (l: Lane, paid: number[]): string[] => {
   const tax = l.plan.withdrawalTaxPct ?? 0;
   if (!tax) return [];
-  return [`${moRange(paid.map((m) => m * (1 - tax / 100)))} spendable`];
+  return [`${moRange(paid.map((m) => netWithdrawal(m, tax)))} spendable`];
 };
 
 /**
@@ -314,7 +311,9 @@ const fixedWithdrawalRange = (l: Lane): string => {
   if (l.withdrawals.length === 0) return "N/A";
   const paid = paidRange(l);
   const notes = [`${formatCurrency(l.plan.monthlyWithdrawal)}/mo spendable`];
-  if (hasIncome(l)) notes.push("net of income");
+  if (l.plan.cashflows?.some(({ kind }) => kind === "income")) {
+    notes.push("net of income");
+  }
   if (l.plan.spendingKeepsPace) notes.push("indexed");
   return `${moRange(paid)} drawn nominal (${notes.join(", ")})`;
 };
@@ -623,6 +622,9 @@ export default function InvestmentCalculatorModern({
   // anyway. Mount-scoped is the correct lifetime.
   const today = useMemo(() => planAnchor(), []);
 
+  // A name changes no figure, so typing one must not build the plan again
+  const dated = useJsonMemo(cashflows.map((item) => ({ ...item, name: "" })));
+
   // Memoized on the state objects themselves rather than on the ~30 slider and
   // input values they hold: App replaces each of them immutably, so their
   // identities already stand still across an unrelated render, and a list of
@@ -631,9 +633,10 @@ export default function InvestmentCalculatorModern({
     A: laneA,
     B: laneB,
     rolloverApplied,
+    rolloverAtEnd,
   } = useMemo(
-    () => buildLanes({ sliders, inputs, toggles, cashflows }, today),
-    [sliders, inputs, toggles, cashflows, today],
+    () => buildLanes({ sliders, inputs, toggles, cashflows: dated }, today),
+    [sliders, inputs, toggles, dated, today],
   );
   const lanes = useMemo(
     () => (toggles.advanced ? [laneA, laneB] : [laneA]),
@@ -651,7 +654,7 @@ export default function InvestmentCalculatorModern({
   // stringified and parsed on every render either way, and runMonteCarlo
   // answered with a fresh pair of empty arrays, which broke the identity of
   // every prop downstream of it.
-  const mcLanes = {
+  const mcParams = {
     a: toMcParams(laneA, {
       volatility: sliders.volatilityA ?? DEFAULT_VOLATILITY,
       seed: MONTE_CARLO_SEED,
@@ -667,7 +670,7 @@ export default function InvestmentCalculatorModern({
     mcMode === "off"
       ? null
       : {
-          ...mcLanes,
+          ...mcParams,
           mode: mcMode,
           // The Inflated toggle, named. It rides on the INPUT rather than
           // inside the params so the memo re-runs when it flips, and so the
@@ -682,12 +685,15 @@ export default function InvestmentCalculatorModern({
 
   /* ---------------- Spending Guide ---------------- */
 
-  const guideTarget = sliders.guideTarget ?? DEFAULT_GUIDE_TARGET;
-  const guideCut = sliders.guideCut ?? DEFAULT_GUIDE_CUT;
-  const guideRaise = sliders.guideRaise ?? DEFAULT_GUIDE_RAISE;
-  const chances = { target: guideTarget, cut: guideCut, raise: guideRaise };
   const { latest: guide, pending: guiding } = useSpendingGuide(
-    useJsonMemo(guideInput({ A: laneA, B: laneB }, mcLanes, toggles, chances)),
+    useJsonMemo(
+      guideInput(
+        { A: laneA, B: laneB },
+        mcParams,
+        toggles,
+        guideChances(sliders),
+      ),
+    ),
   );
 
   /* ---------------- Target Value Handlers ---------------- */
@@ -761,9 +767,7 @@ export default function InvestmentCalculatorModern({
       // in, not what its stop year says it would pay in if it paid anything
       const contributing = p.monthlyContribution > 0;
       const depletedAt = l.calc.getDepletedAtMonth();
-      // Re-derived from the plan on every render (see Lane.targetCapped), so
-      // it is never a stale memory of an earlier solve: the withdrawal sits
-      // at the bound that would help and the plan still misses the goal
+      // No withdrawal a goal may set would bring it closer (see Lane.targetCapped)
       const capped = l.targetCapped ? " (capped)" : "";
       return [
         ...(toggles.advanced
@@ -1017,6 +1021,13 @@ export default function InvestmentCalculatorModern({
   // same engine the lanes do, so its date cannot drift from the line above it
   const fireAccounts = useMemo(() => lanes.map((l) => l.plan), [lanes]);
 
+  /* ---------------- Cashflows ---------------- */
+
+  // By the years alone, which most sliders leave where they are
+  const yearsA = laneA.plan.yearsOfGrowth;
+  const yearsB = laneB.plan.yearsOfGrowth;
+  const laneYears = useMemo(() => ({ A: yearsA, B: yearsB }), [yearsA, yearsB]);
+
   /* ---------------- Portfolio ---------------- */
 
   const portfolioLanes = useMemo(
@@ -1050,14 +1061,10 @@ export default function InvestmentCalculatorModern({
           <ToolSwitches
             toggles={toggles}
             rolloverApplied={rolloverApplied}
-            rolloverAtEnd={
-              rolloverApplied &&
-              toMonths(laneA.plan.yearsOfGrowth) ===
-                toMonths(laneB.plan.yearsOfGrowth)
-            }
+            rolloverAtEnd={rolloverAtEnd}
             updateToggle={updateToggle}
           />
-          {(isTool(toggles, "monteCarlo") || guideSimulates(toggles)) && (
+          {simulates(toggles) && (
             <MonteCarloSettings
               cone={isTool(toggles, "monteCarlo")}
               volatilityA={sliders.volatilityA ?? DEFAULT_VOLATILITY}
@@ -1151,10 +1158,7 @@ export default function InvestmentCalculatorModern({
         <CashflowPanel
           items={cashflows}
           setItems={setCashflows}
-          years={{
-            A: laneA.plan.yearsOfGrowth,
-            B: laneB.plan.yearsOfGrowth,
-          }}
+          years={laneYears}
           dynamic={isDynamic(toggles)}
         />
       )}

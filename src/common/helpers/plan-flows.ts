@@ -30,7 +30,12 @@
  * ================================================== */
 
 import type { PlanCashflow, PlanInputs } from "../types/types";
-import { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
+import {
+  grossWithdrawal,
+  priceIndex,
+  spendingIndex,
+  toMonths,
+} from "./plan-time";
 
 /** The parts of a plan its flows are read from */
 export type FlowPlan = Pick<
@@ -79,20 +84,22 @@ function datedFlows(plan: FlowPlan): { income: number[]; expense: number[] } {
   const months = Math.max(0, toMonths(plan.yearsOfGrowth));
   const income = new Array<number>(months).fill(0);
   const expense = new Array<number>(months).fill(0);
+  // Once a month, not once an item: most items rise with prices
+  const index = plan.cashflows?.some(({ indexed }) => indexed)
+    ? income.map((_, month) => priceIndex(plan.inflationPct, month))
+    : [];
   for (const flow of plan.cashflows ?? []) {
     const by = flow.kind === "income" ? income : expense;
     const [from, to] = activeMonths(flow, months);
     for (let month = from; month < to; month++) {
-      by[month] += flow.indexed
-        ? flow.amount * priceIndex(plan.inflationPct, month)
-        : flow.amount;
+      by[month] += flow.indexed ? flow.amount * index[month] : flow.amount;
     }
   }
   return { income, expense };
 }
 
 export function planFlows(plan: FlowPlan): PlanFlows {
-  const { inflationPct, withdrawalTaxPct, spendingKeepsPace } = plan;
+  const { withdrawalTaxPct } = plan;
   const { income, expense } = datedFlows(plan);
   const startMonth = toMonths(plan.withdrawalStartYear);
   const withdrawal: number[] = [];
@@ -107,9 +114,7 @@ export function planFlows(plan: FlowPlan): PlanFlows {
     const spending =
       !withdrawing || plan.dynamicWithdrawal
         ? 0
-        : spendingKeepsPace
-          ? plan.monthlyWithdrawal * priceIndex(inflationPct, month)
-          : plan.monthlyWithdrawal;
+        : plan.monthlyWithdrawal * spendingIndex(plan, month);
     const left = Math.max(0, income[month] - expense[month]);
     expense[month] = grossWithdrawal(
       Math.max(0, expense[month] - income[month]),

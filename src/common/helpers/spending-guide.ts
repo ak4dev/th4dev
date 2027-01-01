@@ -22,6 +22,9 @@
  * ================================================== */
 
 import {
+  DEFAULT_GUIDE_CUT,
+  DEFAULT_GUIDE_RAISE,
+  DEFAULT_GUIDE_TARGET,
   LANE_IDS,
   MAX_AMOUNT,
   MAX_MONTHLY_WITHDRAWAL_LIMIT,
@@ -29,12 +32,9 @@ import {
   PERCENTAGE_DIVISOR,
   type LaneId,
 } from "../constants/app-constants";
-import type { TogglesState } from "../types/types";
+import type { SliderValues, TogglesState } from "../types/types";
 import { formatCurrency } from "./format";
-import {
-  dynamicMonthlyWithdrawal,
-  type ReviewContext,
-} from "./investment-growth-calculator";
+import { ruleWithdrawal } from "./investment-growth-calculator";
 import { isDynamic, isTool, shownGoal, type Lane } from "./lane-model";
 import { pairing, type McInput } from "./lane-monte-carlo";
 import {
@@ -44,7 +44,7 @@ import {
   type MonteCarloParams,
 } from "./monte-carlo";
 import { planFlows } from "./plan-flows";
-import { priceIndex, toMonths } from "./plan-time";
+import { netWithdrawal, rollFits, spendingIndex, toMonths } from "./plan-time";
 
 /* ---------- Types ---------- */
 
@@ -78,9 +78,19 @@ export interface Guardrail {
   withdrawal: number;
 }
 
-export interface LaneGuide {
+/** Where spending is worth changing; a side is absent when it has no such line */
+export interface Guardrails {
+  cut?: Guardrail;
+  raise?: Guardrail;
+}
+
+export interface LaneGuide extends Guardrails {
   /** Share of runs (0-1) in which the plan lasts as it stands */
   chance: number;
+  /** Whether the plan's own withdrawal already has less than the cut chance */
+  under: boolean;
+  /** Whether it already has the raise chance */
+  over: boolean;
   /**
    * The largest monthly withdrawal with the target chance, in the units of the
    * Monthly Withdrawal slider. Undefined when not even $0 has it: the dated
@@ -89,7 +99,7 @@ export interface LaneGuide {
   withdrawal?: number;
   /**
    * Where today's balance would leave the plan's own withdrawal with only the
-   * cut chance. Undefined when it is there already, when nothing is withdrawn,
+   * cut chance. Undefined when it is `under` already, when nothing is withdrawn,
    * or when no fall in this account alone would bring it there.
    */
   cut?: Guardrail;
@@ -106,6 +116,10 @@ export type Guide = Partial<Record<LaneId, LaneGuide>>;
 export const guideSimulates = (toggles: TogglesState): boolean =>
   isTool(toggles, "spendingGuide") && !isDynamic(toggles);
 
+/** Whether either tool puts the plan through simulated markets, cone or no cone */
+export const simulates = (toggles: TogglesState): boolean =>
+  isTool(toggles, "monteCarlo") || guideSimulates(toggles);
+
 /**
  * The three chances as they are used. The lines sit either side of the target
  * whatever was stored: a cut line above it would ask for a cut the moment the
@@ -121,9 +135,26 @@ export const usedChances = ({
   raise: Math.max(raise, target),
 });
 
-/** Whether A's money goes on into B: the engine's own test, in whole months */
-export const rollsOver = ({ a, b, mode }: GuideInput): boolean =>
-  mode === "rollover" && toMonths(a.yearsOfGrowth) <= toMonths(b.yearsOfGrowth);
+/** The three chances as the sliders hold them, ready to use */
+export const guideChances = (sliders: SliderValues): GuideChances =>
+  usedChances({
+    target: sliders.guideTarget ?? DEFAULT_GUIDE_TARGET,
+    cut: sliders.guideCut ?? DEFAULT_GUIDE_CUT,
+    raise: sliders.guideRaise ?? DEFAULT_GUIDE_RAISE,
+  });
+
+/**
+ * The plan a question asks about for one lane. What is said about an answer is
+ * read off this and never off the lane, which is already the next plan while
+ * its own answer is being worked out: read off the lane, a new goal stood
+ * beside the last one's chance, "leaves $900,000 in 90%" where it was 82.
+ */
+export const askedPlan = (input: GuideInput, lane: LaneId): MonteCarloParams =>
+  lane === "A" ? input.a : input.b;
+
+/** Whether A's money goes on into B */
+const rollsOver = ({ a, b, mode }: GuideInput): boolean =>
+  mode === "rollover" && rollFits(a.yearsOfGrowth, b.yearsOfGrowth);
 
 /** What to ask, or null while the tool is off or a rule sets the withdrawal */
 export const guideInput = (
@@ -151,10 +182,6 @@ export const guideInput = (
  * of running out beside it. And not "lasts 30 years", because a withdrawal that
  * starts in year 10 has twenty to go.
  *
- * Everything it says is of the plan that was ASKED about. The lane is already
- * the next one while its answer is being worked out, and a new goal read off it
- * stood beside the last one's chance: "leaves $900,000 in 90%" where it was 82.
- *
  * @param s - The verb's ending, empty for "does not last"
  */
 export function describeLasting(
@@ -163,7 +190,7 @@ export function describeLasting(
   s: "s" | "" = "s",
 ): string {
   const { id, track } = lane;
-  const asked = id === "A" ? input.a : input.b;
+  const asked = askedPlan(input, id);
   const goal =
     input.goals[id] > 0
       ? ` and leave${s} ${formatCurrency(shownGoal(input.goals[id], asked, track))}${track === "real" ? " in today's dollars" : ""}`
@@ -283,7 +310,8 @@ function laneLasts(
       const { paid, ending } = runThrough(params, {
         draws: draws[run],
         flows,
-        roll: amount === undefined ? undefined : { month, amount },
+        injection: amount === undefined ? undefined : { month, amount },
+        untilDry: true,
       });
       return { lasts: paid && ending >= goal, ending };
     };
@@ -303,10 +331,7 @@ function laneLasts(
   // it holds, whether or not it had run dry on the way
   const flowsA = planFlows(a);
   const rolled = rolls
-    ? markets.a.map(
-        (draws) =>
-          runThrough(a, { draws, flows: flowsA, toTheEnd: true }).ending,
-      )
+    ? markets.a.map((draws) => runThrough(a, { draws, flows: flowsA }).ending)
     : undefined;
   return (change) => {
     const own = through({ ...b, ...change }, markets.b, goals.B);
@@ -319,7 +344,7 @@ function laneGuide(
   markets: Markets,
   lane: LaneId,
 ): LaneGuide {
-  const params = lane === "A" ? input.a : input.b;
+  const params = askedPlan(input, lane);
   const { monthlyWithdrawal, initialAmount } = params;
   const lasts = laneLasts(input, markets, lane);
   const runs = markets.a.length;
@@ -362,17 +387,15 @@ function laneGuide(
   // About 4% a year of what is there, for a plan with no withdrawal to go by
   const usual = (initialAmount * 0.04) / MONTHS_PER_YEAR;
   const withdrawing = monthlyWithdrawal > 0;
+  const under = withdrawing && lasting < needed(input.chances.cut);
+  const over = withdrawing && lasting >= needed(input.chances.raise);
   return {
     chance: lasting / runs,
+    under,
+    over,
     withdrawal: withdrawalAt(initialAmount, monthlyWithdrawal || usual),
-    cut:
-      withdrawing && lasting >= needed(input.chances.cut)
-        ? guardrail(input.chances.cut)
-        : undefined,
-    raise:
-      withdrawing && lasting < needed(input.chances.raise)
-        ? guardrail(input.chances.raise)
-        : undefined,
+    cut: withdrawing && !under ? guardrail(input.chances.cut) : undefined,
+    raise: withdrawing && !over ? guardrail(input.chances.raise) : undefined,
   };
 }
 
@@ -383,9 +406,9 @@ const canWithdraw = (params: MonteCarloParams): boolean =>
 export function spendingGuide(input: GuideInput): Guide {
   const markets = drawMarkets(input.a, input.b, input.mode !== "individual");
   return Object.fromEntries(
-    LANE_IDS.filter((lane) =>
-      canWithdraw(lane === "A" ? input.a : input.b),
-    ).map((lane) => [lane, laneGuide(input, markets, lane)]),
+    LANE_IDS.filter((lane) => canWithdraw(askedPlan(input, lane))).map(
+      (lane) => [lane, laneGuide(input, markets, lane)],
+    ),
   );
 }
 
@@ -396,7 +419,7 @@ export function spendingGuide(input: GuideInput): Guide {
  * withdrawals begin. Amounts are what there is to spend, after tax, and
  * balances are in the dollars of that day.
  */
-export interface RuleGuide {
+export interface RuleGuide extends Guardrails {
   /** The first month's withdrawal on the plan line */
   first: number;
   /** Where the review would cut it, and to what; needs a width to be a line at all */
@@ -419,33 +442,27 @@ export function ruleGuide({ plan, calc }: Lane): RuleGuide | undefined {
   const months = toMonths(plan.yearsOfGrowth);
   if (!rule || start >= months) return undefined;
 
-  const { inflationPct, withdrawalTaxPct: taxPct = 0 } = plan;
-  const toSpend = (drawn: number) => drawn * (1 - taxPct / PERCENTAGE_DIVISOR);
+  const toSpend = (drawn: number) =>
+    netWithdrawal(drawn, plan.withdrawalTaxPct);
   const drawn = calc.getWithdrawalSchedule()[start];
   const first = toSpend(drawn);
   const review = start + MONTHS_PER_YEAR;
   if (review >= months || !(rule.ratePct > 0)) return { first };
 
-  const context: ReviewContext = {
-    index: priceIndex(inflationPct, review),
-    taxPct,
-    income: planFlows(plan).income[review],
-  };
-  const inForce =
-    drawn *
-    (plan.spendingKeepsPace ? priceIndex(inflationPct, MONTHS_PER_YEAR) : 1);
+  const flows = planFlows(plan);
+  /** What the review would leave in force, from the function that will decide it */
+  const reviewed = (balance: number) =>
+    ruleWithdrawal(rule, plan, flows, review, balance, drawn);
+  const inForce = drawn * spendingIndex(plan, MONTHS_PER_YEAR);
   /** The balance whose share is `amount` a month */
   const balanceFor = (amount: number) =>
     (amount * MONTHS_PER_YEAR * PERCENTAGE_DIVISOR) / rule.ratePct;
 
   const width = (rule.widthPct ?? 0) / PERCENTAGE_DIVISOR;
   if (width > 0) {
-    // A dollar past each edge, by the function that will decide it
+    // A dollar past each edge
     const at = (edge: number, past: number): Guardrail | undefined => {
-      const amount = dynamicMonthlyWithdrawal(edge + past, rule, {
-        ...context,
-        inForce,
-      });
+      const amount = reviewed(edge + past);
       // The floor or the ceiling may already hold it where it is
       return (amount - inForce) * past > 0.5
         ? { balance: edge, withdrawal: toSpend(amount) }
@@ -458,8 +475,8 @@ export function ruleGuide({ plan, calc }: Lane): RuleGuide | undefined {
     };
   }
   // With the balance out of the way, what is left is the floor and the ceiling
-  const floor = dynamicMonthlyWithdrawal(0, rule, context);
-  const ceiling = dynamicMonthlyWithdrawal(Infinity, rule, context);
+  const floor = reviewed(0);
+  const ceiling = reviewed(Infinity);
   return {
     first,
     floorBelow: floor > 0 ? balanceFor(floor) : undefined,

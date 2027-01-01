@@ -9,7 +9,7 @@
  * engines read it, in plan-flows.ts. This is the list.
  * ================================================== */
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { styled } from "../../../stitches.config";
 import { compactModernInputStyles } from "../../common/constants/input-styles";
 import {
@@ -29,7 +29,9 @@ import { activeMonths } from "../../common/helpers/plan-flows";
 import { toMonths } from "../../common/helpers/plan-time";
 import { useDraftField } from "../../common/hooks/useDraftField";
 import { CurrencyInput, ToggleSwitch } from "../calculator/NumericInputs";
+import { SliderValueInput } from "../calculator/numeric-input-parts";
 import {
+  AddRow,
   CountLabel,
   DeleteButton,
   EmptyMessage,
@@ -42,13 +44,6 @@ import {
 } from "../ui/primitives";
 
 /* ---------- Styled Components ---------- */
-
-const AddRow = styled("div", {
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "8px",
-  marginBottom: "16px",
-});
 
 const ItemCard = styled("div", {
   display: "flex",
@@ -79,9 +74,11 @@ const KindTag = styled("span", {
   },
 });
 
-const Box = styled("input", { ...compactModernInputStyles });
-
-const NameBox = styled(Box, { flex: "1 1 90px", width: "auto" });
+const NameBox = styled("input", {
+  ...compactModernInputStyles,
+  flex: "1 1 90px",
+  width: "auto",
+});
 
 /** As many abreast as fit, down to one on the narrowest phones */
 const Fields = styled("div", {
@@ -134,8 +131,9 @@ function YearBox({
     commit: onCommit,
   });
   return (
-    <Box
+    <SliderValueInput
       type="text"
+      align="left"
       inputMode="decimal"
       aria-label={name}
       placeholder={optional ? "End" : undefined}
@@ -165,7 +163,7 @@ const neverPaid = (item: Cashflow, years: number): string | undefined => {
     : "Never paid: it ends before it starts.";
 };
 
-export default function CashflowPanel({
+function CashflowPanel({
   items,
   setItems,
   years,
@@ -326,3 +324,6 @@ export default function CashflowPanel({
     </PanelContainer>
   );
 }
+
+/** Memoized, like LanePanel: of a slider's movements it reads only the years */
+export default memo(CashflowPanel);

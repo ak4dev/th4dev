@@ -92,18 +92,22 @@ export const Separator = styled("hr", {
   margin: "14px 0",
 });
 
+/** A sentence of the plan's own, at the size of text that is there to be read */
+export const Note = styled("p", {
+  margin: 0,
+  fontSize: "0.8rem",
+  lineHeight: 1.45,
+  color: "$foreground",
+});
+
 /**
  * Something the reader should weigh before trusting the figures beside it. A
  * rule down the side rather than a filled box: it sits under a chart it is
  * qualifying, and is not an error.
  */
-export const CautionNote = styled("p", {
-  margin: 0,
+export const CautionNote = styled(Note, {
   padding: "2px 0 2px 12px",
   borderLeft: "3px solid $orange",
-  fontSize: "0.8rem",
-  lineHeight: 1.45,
-  color: "$foreground",
 });
 
 /** Controls that belong together, one under the other */
@@ -156,6 +160,14 @@ export const PanelButton = styled("button", {
 });
 
 /* ---------- Item lists ---------- */
+
+/** What a list the user builds is added to from: a form, or a few buttons */
+export const AddRow = styled("div", {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "8px",
+  marginBottom: "16px",
+});
 
 /** The rows of a list the user builds: the budget, the cashflows */
 export const ItemList = styled("div", {

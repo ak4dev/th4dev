@@ -28,7 +28,7 @@ import {
 import { InvestmentCalculator } from "../investment-growth-calculator";
 import { buildLanes } from "../lane-model";
 import { runMonteCarlo, toMcParams } from "../lane-monte-carlo";
-import { simulateAll, type MonteCarloParams } from "../monte-carlo";
+import { makeRandom, simulateAll, type MonteCarloParams } from "../monte-carlo";
 import {
   describeLasting,
   describeMost,
@@ -39,11 +39,7 @@ import {
   usedChances,
   type GuideInput,
 } from "../spending-guide";
-import {
-  DEFAULT_INPUTS,
-  DEFAULT_SLIDERS,
-  DEFAULT_TOGGLES,
-} from "../state-manager";
+import { SHARE_OF_BALANCE, laneContext } from "./fixtures/lane-context";
 
 const TODAY = new Date(2026, 0, 15);
 const RUNS = 200;
@@ -103,16 +99,8 @@ const change = (
 
 /* ---------- The search ---------- */
 
-/** mulberry32: a tiny seeded generator, so every run draws the same plans */
-const generator = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
 describe("furthest", () => {
-  const rand = generator(5);
+  const rand = makeRandom(5);
 
   it("finds the breaking point a full count would, from any first guess", () => {
     for (let trial = 0; trial < 200; trial++) {
@@ -235,7 +223,7 @@ const randomQuestion = (
 
 for (const mode of MODES) {
   describe(`the guide against the simulation: ${mode}`, () => {
-    const rand = generator(0x6715 + mode.length);
+    const rand = makeRandom(0x6715 + mode.length);
     const cases = Array.from({ length: 12 }, (_, i) => {
       const drawn = randomQuestion(rand, mode);
       const input = { ...drawn, chances: usedChances(drawn.chances) };
@@ -372,6 +360,29 @@ describe("what counts as lasting", () => {
 /* ---------- The ends of the range ---------- */
 
 describe("plans at the edge of an answer", () => {
+  it("says a plan that stands on a line is not under it, however it is typed", () => {
+    // $2,800 lasts in 427 runs of 500, which is 85.4%, and 85.4 / 100 is a hair
+    // more than 427 / 500: compared as fractions, a plan on its cut line was
+    // told to cut. $3,700, at 69.4%, is another
+    const chanceAt = (monthlyWithdrawal: number, line?: number) =>
+      spendingGuide(
+        ask({
+          a: lane({ monthlyWithdrawal, simCount: 500 }),
+          b: lane({ simCount: 500, yearsOfGrowth: 1 }),
+          chances: { target: 50, cut: line ?? 0, raise: line ?? 99 },
+        }),
+      ).A!;
+    for (const withdrawal of [2_800, 3_000, 3_700]) {
+      const typed = Number((chanceAt(withdrawal).chance * 100).toFixed(1));
+      const { under, over } = chanceAt(withdrawal, typed);
+      expect({ typed, under, over }).toEqual({
+        typed,
+        under: false,
+        over: true,
+      });
+    }
+  });
+
   it("does not call an account that never held a dollar a success", () => {
     // By the engines' rule it has not run out: it had nothing to run out of.
     // Read as lasting, it could have paid a million a month
@@ -436,32 +447,34 @@ describe("plans at the edge of an answer", () => {
 
 /* ---------- The question the page asks ---------- */
 
+/** What the page asks about a plan, and the lanes it asks it of */
+const page = (
+  plan: Parameters<typeof laneContext>[0],
+  chances: GuideInput["chances"] = { target: 90, cut: 80, raise: 95 },
+) => {
+  const context = laneContext(plan);
+  const lanes = buildLanes(context, TODAY);
+  const mc = { volatility: 18, seed: 11, returnModel: "normal" } as const;
+  const input = guideInput(
+    lanes,
+    { a: toMcParams(lanes.A, mc), b: toMcParams(lanes.B, mc) },
+    context.toggles,
+    chances,
+  );
+  return { lanes, input };
+};
+
 describe("guideInput", () => {
-  const question = (toggles: Partial<TogglesState>, sliders = {}) => {
-    const t = { ...DEFAULT_TOGGLES, advanced: true, ...toggles };
-    const lanes = buildLanes(
-      {
-        sliders: { ...DEFAULT_SLIDERS, ...sliders },
-        inputs: DEFAULT_INPUTS,
-        toggles: t,
-      },
-      TODAY,
-    );
-    const mc = { volatility: 18, seed: 1, returnModel: "normal" } as const;
-    return guideInput(
-      lanes,
-      { a: toMcParams(lanes.A, mc), b: toMcParams(lanes.B, mc) },
-      t,
+  const question = (toggles: Partial<TogglesState>, sliders = {}) =>
+    page(
+      { sliders, toggles: { advanced: true, ...toggles } },
       { target: 85, cut: 90, raise: 80 },
-    );
-  };
+    ).input;
 
   it("asks nothing while the tool is off, or a rule sets the withdrawal", () => {
     expect(question({})).toBeNull();
     expect(question({ spendingGuide: true, advanced: false })).toBeNull();
-    expect(
-      question({ spendingGuide: true, dynamicWithdrawal: true }),
-    ).toBeNull();
+    expect(question(SHARE_OF_BALANCE)).toBeNull();
   });
 
   it("pairs the lanes as the cone does, whether or not there is one", () => {
@@ -485,55 +498,42 @@ describe("guideInput", () => {
   });
 });
 
-/* ---------- Share of balance ---------- */
+/* ---------- In words ---------- */
 
 describe("what an answer says it is about", () => {
-  const plan = (targetValueA: number, over: Partial<TogglesState> = {}) =>
-    buildLanes(
-      {
-        sliders: { ...DEFAULT_SLIDERS, yearsOfGrowthA: 20, targetValueA },
-        inputs: { ...DEFAULT_INPUTS, currentAmountA: "500000" },
-        toggles: {
-          ...DEFAULT_TOGGLES,
-          advanced: true,
-          spendingGuide: true,
-          ...over,
-        },
-      },
-      TODAY,
-    );
-  const asked = (lanes: ReturnType<typeof plan>): GuideInput => {
-    const mc = { volatility: 18, seed: 11, returnModel: "normal" as const };
-    return guideInput(
-      lanes,
-      { a: toMcParams(lanes.A, mc), b: toMcParams(lanes.B, mc) },
-      { ...DEFAULT_TOGGLES, advanced: true, spendingGuide: true },
-      { target: 90, cut: 80, raise: 95 },
-    )!;
+  const plan = (targetValueA: number, toggles: Partial<TogglesState> = {}) => {
+    const { lanes, input } = page({
+      sliders: { yearsOfGrowthA: 20, targetValueA },
+      inputs: { currentAmountA: "500000" },
+      toggles: { advanced: true, spendingGuide: true, ...toggles },
+    });
+    return { A: lanes.A, question: input! };
   };
 
   it("names the goal it was worked out for, whatever the control says by now", () => {
     // The answer on screen while the next is being worked out. Read off the
     // lane, the new goal stood beside the old one's chance
-    const question = asked(plan(300_000));
+    const { question } = plan(300_000);
     for (const now of [300_000, 900_000, 0]) {
       expect(describeLasting(plan(now).A, question)).toBe(
         "lasts to the end of its 20 years and leaves $300,000",
       );
     }
-    expect(describeLasting(plan(900_000).A, asked(plan(0)))).toBe(
+    expect(describeLasting(plan(900_000).A, plan(0).question)).toBe(
       "lasts to the end of its 20 years",
     );
   });
 
   it("names it in the dollars on screen, as the control does", () => {
     const { A } = plan(300_000, { showInflation: true });
-    expect(describeLasting(A, asked(plan(300_000)))).toBe(
+    expect(describeLasting(A, plan(300_000).question)).toBe(
       `lasts to the end of its 20 years and leaves $${A.displayTarget.toLocaleString("en-US")} in today's dollars`,
     );
     expect(A.displayTarget).toBe(Math.round(300_000 / 1.025 ** 20));
   });
 });
+
+/* ---------- Share of balance ---------- */
 
 describe("what a share-of-balance rule says of itself", () => {
   /** No growth, so the balance at the review is the opening one less a year */
@@ -543,9 +543,8 @@ describe("what a share-of-balance rule says of itself", () => {
     moved = 0,
   ) =>
     buildLanes(
-      {
+      laneContext({
         sliders: {
-          ...DEFAULT_SLIDERS,
           projectedGainA: 0,
           yearlyInflation: 3,
           yearsOfGrowthA: 20,
@@ -554,12 +553,10 @@ describe("what a share-of-balance rule says of itself", () => {
           withdrawalTaxA: 20,
           ...rule,
         },
-        inputs: { ...DEFAULT_INPUTS, currentAmountA: "1000000" },
+        inputs: { currentAmountA: "1000000" },
         toggles: {
-          ...DEFAULT_TOGGLES,
           advanced: true,
-          spendingGuide: true,
-          dynamicWithdrawal: true,
+          ...SHARE_OF_BALANCE,
           cashflows: true,
           ...toggles,
         },
@@ -579,7 +576,7 @@ describe("what a share-of-balance rule says of itself", () => {
                   once: true,
                 },
               ],
-      },
+      }),
       TODAY,
     ).A;
   /** Paid a month from the first review on */

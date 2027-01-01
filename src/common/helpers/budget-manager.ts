@@ -8,6 +8,7 @@
  * ================================================== */
 
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
+import { newId } from "./new-id";
 
 /* ---------- Types ---------- */
 
@@ -49,7 +50,7 @@ export function addBudgetItem(
   if (items.length >= MAX_ITEMS) {
     throw new Error(`Maximum of ${MAX_ITEMS} budget items reached.`);
   }
-  const id = `budget-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = newId("budget");
   return [...items, { id, name, amount: Math.max(0, amount), category }];
 }
 

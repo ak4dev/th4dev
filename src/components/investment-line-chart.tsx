@@ -15,6 +15,7 @@ import {
   Tooltip,
   Legend,
   ReferenceLine,
+  useYAxisScale,
   type CurveProps,
 } from "recharts";
 import type {
@@ -149,28 +150,37 @@ function rowBandMax(row: ChartRow): number {
 }
 
 /**
- * Investment B's line: one curve, or two with an upright between them where A
- * rolls in and the line has two points on one date (see buildChartRows).
- *
- * Put through a jump, a single smooth curve bends for it on either side: B
- * sagged in the year before A arrived and bulged in the year after.
+ * Investment B's line. Where A rolls in it is two curves with an upright between
+ * them, from the balance before to the one after: put through a jump, a single
+ * smooth curve bends for it on either side, and B sagged in the year before A
+ * arrived and bulged in the year after.
  */
-function CurveWithJump({ points = [], ...line }: CurveProps) {
-  const top = points.findIndex(
-    ({ x, y }, i) =>
-      i > 0 && y !== null && points[i - 1].y !== null && x === points[i - 1].x,
-  );
-  if (top < 0) return <Curve {...line} points={points} />;
+function CurveWithJump({
+  at,
+  from,
+  points = [],
+  ...line
+}: CurveProps & {
+  /** Index of the point the jump lands on */
+  at: number;
+  /** The balance it starts from; absent when B's line has no jump */
+  from?: number;
+}) {
+  const scale = useYAxisScale();
+  const y = from === undefined ? undefined : scale?.(from);
+  if (y === undefined) return <Curve {...line} points={points} />;
+  const top = points[at];
+  const foot = { x: top.x, y };
   return (
     <>
-      <Curve {...line} points={points.slice(0, top)} />
+      <Curve {...line} points={[...points.slice(0, at), foot]} />
       <Curve
         {...line}
         type="linear"
         strokeLinecap="round"
-        points={points.slice(top - 1, top + 1)}
+        points={[foot, top]}
       />
-      <Curve {...line} points={points.slice(top)} />
+      <Curve {...line} points={points.slice(at)} />
     </>
   );
 }
@@ -249,7 +259,8 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
     bands: { mc: mcBandsA, mcB: mcBandsB },
     today,
   });
-  const rollsAt = rows.findIndex((row) => row.investmentBRolled !== undefined);
+  const rollsAt = rows.findIndex((row) => row.investmentBBefore !== undefined);
+  const landing = rollsAt < 0 ? undefined : rows[rollsAt];
   const activeSeries = MC_SERIES_KEYS.filter((key) =>
     rows.some((row) => row[key] !== undefined),
   );
@@ -311,8 +322,6 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
           <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} />
           <XAxis
             dataKey="date"
-            // The date A rolls into B has two rows, and they share one place
-            allowDuplicatedCategory={false}
             // Room for the axis title below the years, not on the last one
             height={44}
             tick={{ fontSize: 12, fill: fg }}
@@ -330,11 +339,7 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
             }}
           />
           <Tooltip
-            formatter={(value: unknown, _name, item) => {
-              // The day A rolls in ends on the balance that includes it
-              const { investmentBRolled } = item.payload as ChartRow;
-              if (item.dataKey === "investmentB" && investmentBRolled)
-                return compact(investmentBRolled);
+            formatter={(value: unknown) => {
               if (typeof value === "number") return compact(value);
               if (Array.isArray(value) && value.length === 2)
                 return `${compact(Number(value[0]))} - ${compact(Number(value[1]))}`;
@@ -371,9 +376,9 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
 
           {/* Where A's line ends and its money goes on in B's. The words go on
               the side with room for them */}
-          {rollsAt >= 0 && (
+          {landing && (
             <ReferenceLine
-              x={rows[rollsAt].date}
+              x={landing.date}
               stroke={investmentAColor}
               strokeDasharray="6 3"
               strokeOpacity={0.7}
@@ -382,7 +387,7 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
                 fill: investmentAColor,
                 fontSize: 11,
                 position:
-                  rollsAt < rows.length / 2
+                  rollsAt <= rows.length / 2
                     ? "insideTopLeft"
                     : "insideTopRight",
               }}
@@ -448,7 +453,13 @@ export const InvestmentLineChart = memo(function InvestmentLineChart({
             <Line
               type="monotone"
               dataKey="investmentB"
-              shape={CurveWithJump}
+              shape={(line) => (
+                <CurveWithJump
+                  {...line}
+                  at={rollsAt}
+                  from={landing?.investmentBBefore}
+                />
+              )}
               connectNulls
               stroke={investmentBColor}
               strokeWidth={3}

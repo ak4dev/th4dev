@@ -9,6 +9,7 @@ import {
   targetSolvesWithdrawal,
   type LaneContext,
 } from "../lane-model";
+import { SHARE_OF_BALANCE, laneContext } from "./fixtures/lane-context";
 import type { Cashflow } from "../cashflow-manager";
 import { toMcParams } from "../lane-monte-carlo";
 import { runRolloverSimulation } from "../monte-carlo";
@@ -22,11 +23,7 @@ import {
   MAX_MONTHLY_WITHDRAWAL,
   MAX_MONTHLY_WITHDRAWAL_LIMIT,
 } from "../../constants/app-constants";
-import type {
-  InputValues,
-  SliderValues,
-  TogglesState,
-} from "../../types/types";
+import type { SliderValues, TogglesState } from "../../types/types";
 
 /**
  * The lane model is a pure function of the stored state and one clock, so
@@ -36,28 +33,11 @@ import type {
  */
 const TODAY = new Date(2020, 0, 1);
 
-/** The spending rule is a setting of the guide, so it takes both switches */
-const SHARE_OF_BALANCE = { spendingGuide: true, dynamicWithdrawal: true };
-
-const context = ({
-  sliders = {},
-  inputs = {},
-  toggles = {},
-}: {
-  sliders?: Partial<SliderValues>;
-  inputs?: Partial<InputValues>;
-  toggles?: Partial<TogglesState>;
-} = {}): LaneContext => ({
-  sliders: { ...DEFAULT_SLIDERS, ...sliders },
-  inputs: { ...DEFAULT_INPUTS, ...inputs },
-  toggles: { ...DEFAULT_TOGGLES, ...toggles },
-});
-
 /** Lane A of a plan that stores every advanced input, in the given mode */
 const laneA = (advanced: boolean, extra: Partial<SliderValues> = {}) =>
   buildLane(
     "A",
-    context({
+    laneContext({
       inputs: { currentAmountA: "100000" },
       sliders: {
         projectedGainA: 8,
@@ -169,7 +149,7 @@ describe("buildLane", () => {
   it("charges no fee while the Fees tool is off", () => {
     const lane = buildLane(
       "A",
-      context({
+      laneContext({
         sliders: { annualFeeA: 1 },
         toggles: { advanced: true, fees: false },
       }),
@@ -197,7 +177,7 @@ describe("buildLane", () => {
     expect(DEFAULT_SLIDERS).not.toHaveProperty("contributionStopYearA");
     const lane = buildLane(
       "A",
-      context({
+      laneContext({
         sliders: { yearsOfGrowthA: 12 },
         toggles: { advanced: true },
       }),
@@ -208,7 +188,7 @@ describe("buildLane", () => {
 
   it("parses the amount box exactly once, the way the box itself reads it", () => {
     const amount = (currentAmountA: string) =>
-      buildLane("A", context({ inputs: { currentAmountA } }), TODAY)
+      buildLane("A", laneContext({ inputs: { currentAmountA } }), TODAY)
         .initialAmount;
     // A pasted, formatted quarter of a million is a quarter of a million
     expect(amount("250,000.00")).toBe(250000);
@@ -227,21 +207,21 @@ describe("buildLane", () => {
     // The most the rate slider could draw from a larger opening balance
     const rich = buildLane(
       "A",
-      context({ inputs: { currentAmountA: "3000000" } }),
+      laneContext({ inputs: { currentAmountA: "3000000" } }),
       TODAY,
     );
     expect(rich.withdrawalMax).toBe(50000);
     // Never below a floor or a ceiling the plan already stores
     const stored = buildLane(
       "A",
-      context({ sliders: { withdrawalCeilingA: 25000 } }),
+      laneContext({ sliders: { withdrawalCeilingA: 25000 } }),
       TODAY,
     );
     expect(stored.withdrawalMax).toBe(25000);
     // And never past the hard limit
     const absurd = buildLane(
       "A",
-      context({ inputs: { currentAmountA: "1000000000000" } }),
+      laneContext({ inputs: { currentAmountA: "1000000000000" } }),
       TODAY,
     );
     expect(absurd.withdrawalMax).toBe(MAX_MONTHLY_WITHDRAWAL_LIMIT);
@@ -259,7 +239,7 @@ describe("buildLane", () => {
     const lane = (sliders: Partial<SliderValues>) =>
       buildLane(
         "A",
-        context({
+        laneContext({
           inputs: { currentAmountA: "500000" },
           sliders: {
             projectedGainA: 7,
@@ -311,7 +291,7 @@ describe("buildLane", () => {
     // announces an aria-valuenow outside the range it reports. On a lane whose
     // own balance could never draw $10,000:
     const span = (stored: Partial<SliderValues>) =>
-      buildLane("A", context({ sliders: stored }), TODAY).withdrawalMax;
+      buildLane("A", laneContext({ sliders: stored }), TODAY).withdrawalMax;
 
     expect(span({ monthlyWithdrawalA: 5000 })).toBe(MAX_MONTHLY_WITHDRAWAL);
     // Typed past the track, the track follows - so the value is always on it
@@ -328,12 +308,12 @@ describe("buildLane", () => {
     const sliders = { yearlyInflation: 3 };
     const nominal = buildLane(
       "A",
-      context({ sliders, toggles: { showInflation: false } }),
+      laneContext({ sliders, toggles: { showInflation: false } }),
       TODAY,
     );
     const real = buildLane(
       "A",
-      context({ sliders, toggles: { showInflation: true } }),
+      laneContext({ sliders, toggles: { showInflation: true } }),
       TODAY,
     );
     expect(nominal.track).toBe("nominal");
@@ -347,10 +327,10 @@ describe("buildLane", () => {
 
   it("converts a stored nominal target into the units on screen", () => {
     const sliders = { yearlyInflation: 3, targetValueA: 100000 };
-    const nominal = buildLane("A", context({ sliders }), TODAY);
+    const nominal = buildLane("A", laneContext({ sliders }), TODAY);
     const real = buildLane(
       "A",
-      context({ sliders, toggles: { showInflation: true } }),
+      laneContext({ sliders, toggles: { showInflation: true } }),
       TODAY,
     );
     expect(nominal.displayTarget).toBe(100000);
@@ -365,7 +345,7 @@ describe("buildLane", () => {
   it("spans the plan's own no-withdrawal balance and shows the goal as stored", () => {
     const lane = buildLane(
       "A",
-      context({
+      laneContext({
         inputs: { currentAmountA: "25000" },
         sliders: {
           targetValueA: 100_000_000,
@@ -391,7 +371,7 @@ describe("buildLane", () => {
     for (const toggles of [{}, { advanced: true, ...SHARE_OF_BALANCE }]) {
       const lane = buildLane(
         "A",
-        context({
+        laneContext({
           inputs: { currentAmountA: "25000" },
           sliders: { yearsOfGrowthA: 20, monthlyWithdrawalA: 1000 },
           toggles,
@@ -406,7 +386,7 @@ describe("buildLane", () => {
 describe("buildLanes", () => {
   const rolling = (yearsOfGrowthA: number, yearsOfGrowthB: number) =>
     buildLanes(
-      context({
+      laneContext({
         inputs: { currentAmountA: "150000", currentAmountB: "60000" },
         sliders: { yearsOfGrowthA, yearsOfGrowthB },
         toggles: { advanced: true, rollover: true },
@@ -452,7 +432,7 @@ describe("buildLanes", () => {
   it("leaves B exactly where rollover-off leaves it when the roll is declined", () => {
     const declined = rolling(30, 10);
     const off = buildLanes(
-      context({
+      laneContext({
         inputs: { currentAmountA: "150000", currentAmountB: "60000" },
         sliders: { yearsOfGrowthA: 30, yearsOfGrowthB: 10 },
         toggles: { advanced: true },
@@ -464,7 +444,7 @@ describe("buildLanes", () => {
 
   it("rolls nothing while the tool is off, however well it would fit", () => {
     const { B, rolloverApplied } = buildLanes(
-      context({
+      laneContext({
         sliders: { yearsOfGrowthA: 10, yearsOfGrowthB: 30 },
         toggles: { advanced: true, rollover: false },
       }),
@@ -496,7 +476,7 @@ describe("solveLaneTarget", () => {
     };
     const lane = buildLane(
       "A",
-      context({
+      laneContext({
         inputs: { currentAmountA: "25000" },
         sliders: { ...PLAN, ...sliders },
         toggles,
@@ -633,7 +613,7 @@ describe("solveLaneTarget", () => {
       const rich = (over: Partial<SliderValues> = {}) =>
         buildLane(
           "A",
-          context({
+          laneContext({
             inputs: { currentAmountA: "500000" },
             sliders: { ...late, ...over },
             toggles,
@@ -842,7 +822,7 @@ describe("solveLaneTarget", () => {
     it("is capped when the pot is empty and no withdrawal can ever be taken", () => {
       const lane = buildLane(
         "A",
-        context({
+        laneContext({
           inputs: { currentAmountA: "0" },
           sliders: {
             ...PLAN,
@@ -868,7 +848,7 @@ describe("tax and indexed spending are resolved at the lane boundary", () => {
   const built = (toggles: Partial<TogglesState>) =>
     buildLane(
       "A",
-      context({
+      laneContext({
         inputs: { currentAmountA: "400000" },
         sliders: {
           monthlyWithdrawalA: 2000,
@@ -915,7 +895,7 @@ describe("a share-of-balance rule held at its ceiling says so", () => {
   const policy = (initial: string, ceiling: number) =>
     buildLane(
       "A",
-      context({
+      laneContext({
         inputs: { currentAmountA: initial },
         sliders: {
           withdrawalRateA: 4,
@@ -943,7 +923,7 @@ describe("a share-of-balance rule held at its ceiling says so", () => {
     const later = (ceiling: number) =>
       buildLane(
         "A",
-        context({
+        laneContext({
           inputs: { currentAmountA: "1000000" },
           sliders: {
             projectedGainA: 7,
@@ -967,7 +947,7 @@ describe("a share-of-balance rule held at its ceiling says so", () => {
   it("is false for a lane with no policy to cap", () => {
     const fixed = buildLane(
       "A",
-      context({
+      laneContext({
         inputs: { currentAmountA: "5000000" },
         sliders: { monthlyWithdrawalA: 10000, withdrawalStartYearA: 0 },
         toggles: { advanced: true },
@@ -1060,7 +1040,7 @@ describe("dated income and expenses", () => {
     buildLane(
       "A",
       {
-        ...context({
+        ...laneContext({
           inputs: { currentAmountA: "400000" },
           sliders: {
             projectedGainA: 6,
@@ -1163,7 +1143,7 @@ describe("dated income and expenses", () => {
     const lane = buildLane(
       "A",
       {
-        ...context({ toggles: { advanced: true, cashflows: true } }),
+        ...laneContext({ toggles: { advanced: true, cashflows: true } }),
         cashflows: [fees],
       },
       TODAY,

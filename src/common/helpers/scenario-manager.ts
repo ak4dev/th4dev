@@ -12,6 +12,7 @@ import {
   DEFAULT_YEARS_OF_GROWTH,
 } from "../constants/app-constants";
 import type { TH4State } from "../types/types";
+import { newId } from "./new-id";
 
 /* ---------- Types ---------- */
 
@@ -38,7 +39,7 @@ export function saveScenario(
   }
 
   const snapshot: ScenarioSnapshot = {
-    id: `scenario-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: newId("scenario"),
     name,
     createdAt: new Date().toISOString(),
     state: structuredClone(state),

@@ -310,37 +310,25 @@ describe("buildChartRows – where A rolls into B", () => {
       ...over,
     });
   const line = (r: ReturnType<typeof rows>) =>
-    r.map(({ date, investmentA, investmentB }) => [
+    r.map(({ date, investmentA, investmentB, investmentBBefore }) => [
       date,
       investmentA,
       investmentB,
+      investmentBBefore,
     ]);
 
-  it("B's line stands still and jumps, on the day and not in the year before", () => {
+  it("closes the day on the balance with A in it, and says what it was before", () => {
+    // The other years are as they were: A's line ends, and B's goes on
     expect(line(rows())).toEqual([
-      ["2026", 100, 40],
-      ["2027", 110, 50],
-      // A's line ends here, beside both of B's balances
-      ["2028", 120, 60],
-      ["2028", null, 180],
-      ["2029", null, 200],
+      ["2026", 100, 40, undefined],
+      ["2027", 110, 50, undefined],
+      ["2028", 120, 180, 60],
+      ["2029", null, 200, undefined],
     ]);
   });
 
-  it("says on the first of the two rows what the day closes on", () => {
-    expect(rows().map((r) => r.investmentBRolled)).toEqual([
-      undefined,
-      undefined,
-      180,
-      undefined,
-      undefined,
-    ]);
-  });
-
-  it("keeps the jump on the track being drawn", () => {
-    const [before, after] = rows({}, "real").slice(2, 4);
-    expect([before.investmentB, after.investmentB]).toEqual([59, 179]);
-    expect(before.investmentBRolled).toBe(179);
+  it("keeps both balances on the track being drawn", () => {
+    expect(line(rows({}, "real"))[2]).toEqual(["2028", 120, 179, 59]);
   });
 
   it("gives B a balance of its own in the middle of a year", () => {
@@ -350,38 +338,23 @@ describe("buildChartRows – where A rolls into B", () => {
       rollover: landing(18, 55, 170),
     });
     expect(line(half)).toEqual([
-      ["2026-01", 100, 40],
-      ["2027-01", 110, 50],
-      ["2027-07", 115, 55],
-      ["2027-07", null, 170],
-      ["2028-01", null, 180],
-      ["2029-01", null, 200],
+      ["2026-01", 100, 40, undefined],
+      ["2027-01", 110, 50, undefined],
+      ["2027-07", 115, 170, 55],
+      ["2028-01", null, 180, undefined],
+      ["2029-01", null, 200, undefined],
     ]);
   });
 
   it("can land on the first day", () => {
     const first = rows({ matrixA: [], rollover: landing(0, 40, 140) });
-    expect(line(first).slice(0, 2)).toEqual([
-      ["2026", 100, 40],
-      ["2026", null, 140],
-    ]);
-  });
-
-  it("carries a band once, on the day it describes", () => {
-    const banded = rows({
-      bands: { mc: [0, 12, 24, 36].map((m) => band(m, 200)) },
-    });
-    expect(banded.map((r) => r.mc?.p50)).toEqual([
-      200,
-      200,
-      200,
-      undefined,
-      200,
-    ]);
+    expect(line(first)[0]).toEqual(["2026", 100, 140, 40]);
   });
 
   it("draws nothing of it where B is not drawn", () => {
-    expect(rows({ advanced: false })).toHaveLength(3);
+    expect(line(rows({ advanced: false })).map(([, , ...b]) => b)).toEqual(
+      Array(3).fill([null, undefined]),
+    );
   });
 });
 

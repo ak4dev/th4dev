@@ -19,6 +19,7 @@ import {
   type LaneId,
 } from "../constants/app-constants";
 import type { PlanCashflow } from "../types/types";
+import { newId } from "./new-id";
 import { activeMonths } from "./plan-flows";
 import { toMonths } from "./plan-time";
 
@@ -55,9 +56,7 @@ export const cleanCashflow = (item: Cashflow): Cashflow => ({
   amount: clamp(item.amount, MAX_AMOUNT),
   startYear: clamp(item.startYear, MAX_YEARS_OF_GROWTH),
   // 0 can only mean "no end": nothing that starts today or later ends by then
-  endYear: item.endYear
-    ? clamp(item.endYear, MAX_YEARS_OF_GROWTH) || undefined
-    : undefined,
+  endYear: clamp(item.endYear ?? 0, MAX_YEARS_OF_GROWTH) || undefined,
   once: item.once || undefined,
   indexed: item.indexed || undefined,
 });
@@ -91,7 +90,7 @@ export function addCashflow(
   if (items.length >= MAX_CASHFLOWS) {
     throw new Error(`Maximum of ${MAX_CASHFLOWS} cashflows reached.`);
   }
-  const id = `cashflow-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = newId("cashflow");
   return [
     ...items,
     {

@@ -475,6 +475,8 @@ describe("contribution stop year is deliberately undefaulted", () => {
         setStockHoldings: () => {},
         budgetItems: [],
         setBudgetItems: () => {},
+        cashflows: [],
+        setCashflows: () => {},
         scenarios: [],
         setScenarios: () => {},
       } as never),

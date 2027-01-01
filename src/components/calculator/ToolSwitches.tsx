@@ -2,10 +2,9 @@
  * Tool Switches
  *
  * What the options panel switches on, and what Monte
- * Carlo adds beneath it. Both are memoized: together
- * they are nineteen switches, each with a popover for
- * its hint, and none of them has anything to say about
- * a slider being dragged.
+ * Carlo adds beneath it. Both are memoized: every switch
+ * has a popover for its hint, and none of them has
+ * anything to say about a slider being dragged.
  * ================================================== */
 
 import { memo } from "react";

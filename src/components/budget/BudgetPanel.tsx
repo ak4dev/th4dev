@@ -39,6 +39,7 @@ import {
   EmptyMessage,
   IconButton,
   Select,
+  AddRow,
   ItemList,
   DeleteButton,
   SliderRoot,
@@ -94,13 +95,6 @@ const ConfirmCheck = styled("span", {
 /* ---------- Styled Components ---------- */
 
 /* --- Add-item form --- */
-
-const AddRow = styled("form", {
-  display: "flex",
-  gap: "8px",
-  marginBottom: "16px",
-  flexWrap: "wrap",
-});
 
 const Input = styled("input", {
   ...compactModernInputStyles,
@@ -425,7 +419,7 @@ export default function BudgetPanel({
       </PanelTitle>
 
       {/* Add-item form */}
-      <AddRow onSubmit={handleAdd}>
+      <AddRow as="form" onSubmit={handleAdd}>
         <NameInput
           aria-label="Expense name"
           placeholder="Expense name…"

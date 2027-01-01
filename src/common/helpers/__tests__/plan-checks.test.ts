@@ -3,38 +3,23 @@ import type { SliderValues, TogglesState } from "../../types/types";
 import type { Cashflow } from "../cashflow-manager";
 import { buildLanes } from "../lane-model";
 import { planCaveats, seppChecks } from "../plan-checks";
-import {
-  DEFAULT_INPUTS,
-  DEFAULT_SLIDERS,
-  DEFAULT_TOGGLES,
-} from "../state-manager";
+import { SHARE_OF_BALANCE, laneContext } from "./fixtures/lane-context";
 
 const TODAY = new Date(2026, 0, 15);
-
-/** The rule is a setting of the guide, so it takes both */
-const SHARE_OF_BALANCE = { spendingGuide: true, dynamicWithdrawal: true };
 
 const build = (
   toggles: Partial<TogglesState> = {},
   sliders: Partial<SliderValues> = {},
   cashflows: Cashflow[] = [],
 ) => {
-  const t = { ...DEFAULT_TOGGLES, advanced: true, ...toggles };
-  const { A, B } = buildLanes(
-    {
-      sliders: {
-        ...DEFAULT_SLIDERS,
-        monthlyWithdrawalA: 2_000,
-        yearsOfGrowthA: 20,
-        ...sliders,
-      },
-      inputs: { ...DEFAULT_INPUTS, currentAmountA: "500000" },
-      toggles: t,
-      cashflows,
-    },
-    TODAY,
-  );
-  return { t, lanes: [A, B] };
+  const context = laneContext({
+    sliders: { monthlyWithdrawalA: 2_000, yearsOfGrowthA: 20, ...sliders },
+    inputs: { currentAmountA: "500000" },
+    toggles: { advanced: true, ...toggles },
+    cashflows,
+  });
+  const { A, B } = buildLanes(context, TODAY);
+  return { t: context.toggles, lanes: [A, B] };
 };
 
 const caveats = (...args: Parameters<typeof build>) => {

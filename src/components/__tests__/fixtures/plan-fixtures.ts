@@ -75,23 +75,6 @@ const plan = (
 });
 
 /**
- * The same plan as a build before the Spending Guide saved it. Its spending
- * rule was a tool of its own then, so the file has the rule and no guide to
- * have switched on.
- */
-const savedBeforeTheGuide = (fixture: PlanFixture): PlanFixture => ({
-  ...fixture,
-  state: {
-    ...fixture.state,
-    toggles: Object.fromEntries(
-      Object.entries(fixture.state.toggles).filter(
-        ([key]) => key !== "spendingGuide",
-      ),
-    ) as unknown as TogglesState,
-  },
-});
-
-/**
  * (a) BASIC MODE, and every tool switched on.
  *
  * $100,000 at 8% for 20 years. The plan also STORES a $1,000 monthly
@@ -187,43 +170,42 @@ export const FIXED_WITHDRAWAL_PLAN = plan(
  *
  * This is the fixture that would catch a refactor reading the display track
  * where nominal is meant, or vice versa. It is also a file from before the
- * rule moved into the Spending Guide, so its figures are what such a plan has
- * to go on producing.
+ * rule moved into the Spending Guide, so it has the rule and no guide to have
+ * switched on, and its figures are what such a plan has to go on producing.
  */
-export const DYNAMIC_POLICY_PLAN = savedBeforeTheGuide(
-  plan(
-    "dynamic withdrawal policy in today's dollars",
-    "the Fisher deflator, the nominal/display split, and the indexed floor and ceiling",
-    {
-      inputs: { currentAmountA: "600000", currentAmountB: "200000" },
-      sliders: {
-        projectedGainA: 6,
-        yearsOfGrowthA: 25,
-        monthlyContributionA: 0,
-        withdrawalRateA: 5,
-        withdrawalFloorA: 1000,
-        withdrawalCeilingA: 3000,
-        withdrawalStartYearA: 0,
-        volatilityA: 12,
-        projectedGainB: 6,
-        yearsOfGrowthB: 25,
-        monthlyContributionB: 0,
-        withdrawalRateB: 4,
-        withdrawalFloorB: 500,
-        withdrawalCeilingB: 2000,
-        withdrawalStartYearB: 5,
-        volatilityB: 12,
-        yearlyInflation: 3,
-      },
-      toggles: {
-        advanced: true,
-        dynamicWithdrawal: true,
-        showInflation: true,
-        monteCarlo: true,
-        monteCarloMode: "combined",
-      },
+export const DYNAMIC_POLICY_PLAN = plan(
+  "dynamic withdrawal policy in today's dollars",
+  "the Fisher deflator, the nominal/display split, and the indexed floor and ceiling",
+  {
+    inputs: { currentAmountA: "600000", currentAmountB: "200000" },
+    sliders: {
+      projectedGainA: 6,
+      yearsOfGrowthA: 25,
+      monthlyContributionA: 0,
+      withdrawalRateA: 5,
+      withdrawalFloorA: 1000,
+      withdrawalCeilingA: 3000,
+      withdrawalStartYearA: 0,
+      volatilityA: 12,
+      projectedGainB: 6,
+      yearsOfGrowthB: 25,
+      monthlyContributionB: 0,
+      withdrawalRateB: 4,
+      withdrawalFloorB: 500,
+      withdrawalCeilingB: 2000,
+      withdrawalStartYearB: 5,
+      volatilityB: 12,
+      yearlyInflation: 3,
     },
-  ),
+    toggles: {
+      advanced: true,
+      dynamicWithdrawal: true,
+      showInflation: true,
+      monteCarlo: true,
+      monteCarloMode: "combined",
+      spendingGuide: undefined,
+    },
+  },
 );
 
 /**
@@ -272,12 +254,13 @@ export const ROLLOVER_PLAN = plan(
  * be clamped on screen to the balance a 30% return and a $5,000 contribution
  * would reach, and a solve rewrote both of those sliders to get there.
  *
- * Lane A also carries a non-zero withdrawal and contribution so that setting
- * this target has every input it could be tempted by. It may move none.
+ * Lane A also carries a non-zero withdrawal and contribution so that a solve
+ * against this target has every input it could be tempted by: the withdrawal
+ * is the only one it may move, and the contribution must survive untouched.
  */
 export const UNREACHABLE_TARGET_PLAN = plan(
   "a target above everything the plan can reach",
-  "the goal stored as entered, moving no input of the plan",
+  "the goal stored as entered, and the withdrawal as the only input a solve moves",
   {
     inputs: { currentAmountA: "25000", currentAmountB: "25000" },
     sliders: {

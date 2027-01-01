@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { jsPDF } from "jspdf";
 import { chartImage, paintedBackground } from "../chart-image";
 import { generatePdfReport } from "../pdf-export";
-import { dynamicWithdrawalAssumptions } from "../pdf-report-data";
 
 const { doc } = vi.hoisted(() => ({
   doc: {
@@ -304,22 +303,5 @@ describe("pdf-report-data", () => {
     expect(vi.mocked(jsPDF)).toHaveBeenCalledWith(
       expect.objectContaining({ compress: true }),
     );
-  });
-});
-
-describe("dynamicWithdrawalAssumptions", () => {
-  it("describes the rule as rate, width, floor and ceiling rows for the lane", () => {
-    expect(
-      dynamicWithdrawalAssumptions("B", {
-        ratePct: 4,
-        floor: 1500,
-        ceiling: 10000,
-      }),
-    ).toEqual([
-      { label: "Withdrawal Rate (B)", value: "4% of balance" },
-      { label: "Guardrail Width (B)", value: "0%, reset every year" },
-      { label: "Withdrawal Floor (B)", value: "$1,500/mo" },
-      { label: "Withdrawal Ceiling (B)", value: "$10,000/mo" },
-    ]);
   });
 });

@@ -22,11 +22,8 @@ import { laneCashflows, type Cashflow } from "../cashflow-manager";
 import { buildLanes } from "../lane-model";
 import { toMcParams } from "../lane-monte-carlo";
 import { guideInput, spendingGuide } from "../spending-guide";
-import {
-  DEFAULT_INPUTS,
-  DEFAULT_SLIDERS,
-  DEFAULT_TOGGLES,
-} from "../state-manager";
+import { laneContext } from "./fixtures/lane-context";
+import { DEFAULT_SLIDERS, DEFAULT_TOGGLES } from "../state-manager";
 import type { PlanInputs, SliderValues, TogglesState } from "../../types/types";
 
 const plan = (o: Partial<PlanInputs> = {}): PlanInputs => ({
@@ -364,25 +361,13 @@ describe("the Spending Guide in the report", () => {
     toggles: Partial<TogglesState> = {},
     sliders: Partial<SliderValues> = {},
   ) => {
-    const t = {
-      ...DEFAULT_TOGGLES,
-      advanced: true,
-      spendingGuide: true,
-      ...toggles,
-    };
-    const lanes = buildLanes(
-      {
-        sliders: {
-          ...DEFAULT_SLIDERS,
-          projectedGainA: 7,
-          monthlyWithdrawalA: 3_000,
-          ...sliders,
-        },
-        inputs: { ...DEFAULT_INPUTS, currentAmountA: "1000000" },
-        toggles: t,
-      },
-      new Date(2026, 0, 15),
-    );
+    const context = laneContext({
+      sliders: { projectedGainA: 7, monthlyWithdrawalA: 3_000, ...sliders },
+      inputs: { currentAmountA: "1000000" },
+      toggles: { advanced: true, spendingGuide: true, ...toggles },
+    });
+    const t = context.toggles;
+    const lanes = buildLanes(context, new Date(2026, 0, 15));
     const mc = { volatility: 18, seed: 3, returnModel: "clustered" } as const;
     const input = guideInput(
       lanes,

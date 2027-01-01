@@ -29,13 +29,9 @@
  * and not drawn early is taxed again when it is.
  * ================================================== */
 
-import {
-  MAX_WITHDRAWAL_TAX,
-  MONTHS_PER_YEAR,
-  PERCENTAGE_DIVISOR,
-} from "../constants/app-constants";
+import { MONTHS_PER_YEAR } from "../constants/app-constants";
 import type { PlanInputs } from "../types/types";
-import { priceIndex, toMonths } from "./plan-time";
+import { spendingIndex, taxRate, toMonths } from "./plan-time";
 
 /** Months a conversion waits before it can be drawn */
 const CONVERSION_WAIT_MONTHS = 60;
@@ -89,9 +85,7 @@ export class EarlyAccessLedger {
     // More cannot have been contributed than the account holds, for this
     // purpose: the rest was lost to the market and is not there to draw
     this.open = Math.min(early?.rothBasis ?? 0, plan.initialAmount);
-    this.taxRate =
-      Math.min(Math.max(plan.withdrawalTaxPct ?? 0, 0), MAX_WITHDRAWAL_TAX) /
-      PERCENTAGE_DIVISOR;
+    this.taxRate = taxRate(plan.withdrawalTaxPct);
   }
 
   /**
@@ -105,9 +99,7 @@ export class EarlyAccessLedger {
     if (!early || month >= this.endMonth) return IDLE;
     // Both figures are today's dollars when spending is indexed, exactly as
     // the ordinary withdrawal is
-    const index = this.plan.spendingKeepsPace
-      ? priceIndex(this.plan.inflationPct, month)
-      : 1;
+    const index = spendingIndex(this.plan, month);
 
     let tax = 0;
     if (month % MONTHS_PER_YEAR === 0) {

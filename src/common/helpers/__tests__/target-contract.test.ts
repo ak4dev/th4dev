@@ -66,23 +66,14 @@ import {
   DEFAULT_TOGGLES,
 } from "../state-manager";
 import type { Cashflow } from "../cashflow-manager";
+import { makeRandom } from "../monte-carlo";
+import { SHARE_OF_BALANCE } from "./fixtures/lane-context";
 import type { SliderValues, TogglesState } from "../../types/types";
 
 const TODAY = new Date(2026, 0, 1);
 
 const GOAL = "targetValueA";
 const WITHDRAWAL = "monthlyWithdrawalA";
-
-/** The spending rule is a setting of the guide, so it takes both switches */
-const SHARE_OF_BALANCE = { spendingGuide: true, dynamicWithdrawal: true };
-
-/** mulberry32: a tiny seeded generator, so every run draws the same plans */
-const mulberry32 = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
 
 const MODES: { name: string; toggles: Partial<TogglesState> }[] = [
   { name: "basic", toggles: {} },
@@ -203,7 +194,7 @@ const PLANS_PER_MODE = 40;
 
 MODES.forEach((mode, modeIndex) => {
   describe(`Target Value contract: ${mode.name}`, () => {
-    const rand = mulberry32(0x7448_0001 + modeIndex);
+    const rand = makeRandom(0x7448_0001 + modeIndex);
     const cases = Array.from({ length: PLANS_PER_MODE }, (_, i) => ({
       i,
       ctx: randomPlan(rand, mode.toggles),

@@ -1385,7 +1385,7 @@ describe("return models", () => {
 
 describe("two accounts, one market", () => {
   /**
-   * One path's worth of paired draws, consumed in the order simulatePair
+   * One path's worth of paired draws, consumed in the order pairedMarkets
    * consumes them: the leader's whole horizon, then the follower's.
    */
   const pairs = (
@@ -1803,10 +1803,10 @@ describe("both engines agree about tax and indexed spending", () => {
   });
 
   it("leaves a dynamic policy alone under indexed spending, in the simulation too", () => {
-    // The deterministic engine has this test; the simulated one did not. The
-    // toggle governs the FIXED withdrawal alone - a policy's limits are
-    // already indexed and its rate leg scales with the balance - so the
-    // simulated bands must be untouched by it.
+    // The deterministic engine has this test; the simulated one did not. A
+    // policy's limits are already indexed and its rate leg scales with the
+    // balance, so with no width, which leaves nothing in force from one year to
+    // the next, the simulated bands must be untouched by the toggle.
     const policy = {
       monthlyWithdrawal: 0,
       dynamicWithdrawal: { ratePct: 4, floor: 2000, ceiling: 3000 },

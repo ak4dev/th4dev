@@ -36,10 +36,9 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   with it open with the rule on, no width, and the figures they had
 - **Withdrawal tax** — one flat effective rate on every dollar drawn. With it
   on, the withdrawal figures are what you get to **spend**, and the plan sells
-  `spending ÷ (1 − rate)` to deliver it. A dynamic policy's `ratePct` stays a
-  draw on the balance ("4% of the balance" has a settled meaning outside this
-  app); its floor and ceiling are spending, so they gross up like the fixed
-  figure.
+  `spending ÷ (1 − rate)` to deliver it. A share-of-balance rate stays a draw on
+  the balance ("4% of the balance" has a settled meaning outside this app); its
+  floor and ceiling are spending, so they gross up like the fixed figure.
 - **Indexed spending** — the fixed monthly withdrawal is a today's-dollars
   figure that rises with inflation, rather than a flat nominal instruction. A
   plan told prices rise 3% a year and then handed a grocery bill held flat for
@@ -162,7 +161,7 @@ Why each is right:
   a lower σ, which the two existing sliders already express. The one thing a
   multi-asset model buys that they cannot is a glide path, and that is
   structural.
-- **A dynamic policy's default ceiling.** It is the default track span
+- **The share-of-balance rule's default ceiling.** It is the default track span
   ($10,000/mo), so it binds on any portfolio above about $3,000,000 — a
   figure nobody chose. Raising the default is not the fix: the withdrawal,
   floor and ceiling controls must span every stored one, so a large

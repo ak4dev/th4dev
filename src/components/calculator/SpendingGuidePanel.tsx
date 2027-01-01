@@ -14,20 +14,16 @@
  * Only the buttons move an input, and only when pressed.
  * ================================================== */
 
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { styled } from "../../../stitches.config";
 import {
-  DEFAULT_GUIDE_CUT,
-  DEFAULT_GUIDE_RAISE,
-  DEFAULT_GUIDE_TARGET,
   MAX_GUIDE_CHANCE,
   MIN_GUIDE_TARGET,
   MIN_VALUE,
   MONTE_CARLO_SIM_COUNT,
-  PERCENTAGE_DIVISOR,
   laneKey,
 } from "../../common/constants/app-constants";
-import type { SliderKey } from "../../common/constants/app-constants";
+import type { LaneId, SliderKey } from "../../common/constants/app-constants";
 import {
   formatAbout,
   formatChance,
@@ -35,27 +31,20 @@ import {
 } from "../../common/helpers/format";
 import type { Lane } from "../../common/helpers/lane-model";
 import {
+  askedPlan,
   describeLasting,
   describeMost,
+  guideChances,
   ruleGuide,
-  usedChances,
   type Guide,
   type GuideInput,
 } from "../../common/helpers/spending-guide";
 import type { Answered } from "../../common/hooks/useWorkerAnswer";
 import type { SliderValues } from "../../common/types/types";
-import { CautionNote, HelperText, PanelButton } from "../ui/primitives";
+import { CautionNote, HelperText, Note, PanelButton } from "../ui/primitives";
 import { InvestmentSlider, ToggleSwitch } from "./NumericInputs";
 
 /* ---------- Styled Components ---------- */
-
-/** One investment's answer, at the size of text that is there to be read */
-const Answer = styled("p", {
-  margin: 0,
-  fontSize: "0.8rem",
-  lineHeight: 1.45,
-  color: "$foreground",
-});
 
 const Lines = styled("div", {
   display: "flex",
@@ -63,6 +52,13 @@ const Lines = styled("div", {
   alignItems: "flex-start",
   gap: "6px",
 });
+
+/** What both rules say of a lane that ends before it could pay anything */
+const NoWithdrawal = ({ id }: { id: LaneId }) => (
+  <HelperText>
+    Investment {id} pays no withdrawal: withdrawals would begin as it ends.
+  </HelperText>
+);
 
 /* ---------- Fixed withdrawal ---------- */
 
@@ -76,21 +72,13 @@ function FixedAnswer({
   onSet: (withdrawal: number) => void;
 }) {
   const { id } = lane;
-  if (latest === null) return <Answer>Investment {id}: working it out…</Answer>;
+  if (latest === null) return <Note>Investment {id}: working it out…</Note>;
   const { input, answer } = latest;
   const guide = answer[id];
-  if (!guide) {
-    return (
-      <HelperText>
-        Investment {id} pays no withdrawal: withdrawals would begin as it ends.
-      </HelperText>
-    );
-  }
-  // From the question that was answered, never from the lane as it is now: the
-  // two differ for the moment it takes to work out the next
-  const now = (id === "A" ? input.a : input.b).monthlyWithdrawal;
+  if (!guide) return <NoWithdrawal id={id} />;
+  const now = askedPlan(input, id).monthlyWithdrawal;
   const { target, cut, raise } = input.chances;
-  const { chance, withdrawal } = guide;
+  const { chance, withdrawal, under } = guide;
   const lasts = describeLasting(lane, input);
 
   if (!withdrawal) {
@@ -106,10 +94,8 @@ function FixedAnswer({
 
   const most = describeMost(withdrawal);
   const withdrawing = now > 0;
-  const under = withdrawing && chance < cut / PERCENTAGE_DIVISOR;
-  const over =
-    withdrawing && chance >= raise / PERCENTAGE_DIVISOR && withdrawal > now;
-  const Text = under ? CautionNote : Answer;
+  const over = guide.over && withdrawal > now;
+  const Text = under ? CautionNote : Note;
   return (
     <Lines>
       <Text>
@@ -131,12 +117,12 @@ function FixedAnswer({
         {over && ` That is over your ${raise}% line, so there is room now.`}
       </Text>
       {(guide.cut || guide.raise) && (
-        <Answer>
+        <Note>
           {guide.cut &&
             `Cut to ${formatAbout(guide.cut.withdrawal)} if today's balance falls below ${formatAbout(guide.cut.balance)}. `}
           {guide.raise &&
             `There is room for ${formatAbout(guide.raise.withdrawal)} once it passes ${formatAbout(guide.raise.balance)}.`}
-        </Answer>
+        </Note>
       )}
       {/* Never switched off while a newer answer is on its way: it does what it
           says, and a button switched off as a box is left loses the click */}
@@ -155,13 +141,7 @@ function RuleAnswer({ lane }: { lane: Lane }) {
   const { id, plan } = lane;
   const guide = ruleGuide(lane);
   const rule = plan.dynamicWithdrawal;
-  if (!guide || !rule) {
-    return (
-      <HelperText>
-        Investment {id} pays no withdrawal: withdrawals would begin as it ends.
-      </HelperText>
-    );
-  }
+  if (!guide || !rule) return <NoWithdrawal id={id} />;
   const { first, cut, raise, floorBelow, ceilingAbove } = guide;
   const width = rule.widthPct ?? 0;
   const changes: string[] = [
@@ -186,10 +166,10 @@ function RuleAnswer({ lane }: { lane: Lane }) {
       : []),
   ];
   return (
-    <Answer>
+    <Note>
       Investment {id} pays {rule.ratePct}% of its balance a year,{" "}
       {formatCurrency(first)} a month to spend at first. {changes.join(" ")}
-    </Answer>
+    </Note>
   );
 }
 
@@ -205,7 +185,7 @@ interface SpendingGuidePanelProps {
   updateToggle: (key: "dynamicWithdrawal", val: boolean) => void;
 }
 
-export default function SpendingGuidePanel({
+function SpendingGuidePanel({
   lanes,
   dynamic,
   latest,
@@ -213,11 +193,7 @@ export default function SpendingGuidePanel({
   updateSlider,
   updateToggle,
 }: SpendingGuidePanelProps) {
-  const chances = usedChances({
-    target: sliders.guideTarget ?? DEFAULT_GUIDE_TARGET,
-    cut: sliders.guideCut ?? DEFAULT_GUIDE_CUT,
-    raise: sliders.guideRaise ?? DEFAULT_GUIDE_RAISE,
-  });
+  const chances = guideChances(sliders);
   let answers: ReactNode;
   if (dynamic) {
     answers = lanes.map((lane) => <RuleAnswer key={lane.id} lane={lane} />);
@@ -276,3 +252,6 @@ export default function SpendingGuidePanel({
     </>
   );
 }
+
+/** Memoized, like LanePanel: the chart is drawn in a pass of its own */
+export default memo(SpendingGuidePanel);

@@ -7,6 +7,7 @@ import {
   DEFAULT_TOGGLES,
   normalizeState,
 } from "../../common/helpers/state-manager";
+import { SHARE_OF_BALANCE } from "../../common/helpers/__tests__/fixtures/lane-context";
 import type { Cashflow } from "../../common/helpers/cashflow-manager";
 import type { InputValues, TogglesState } from "../../common/types/types";
 import {
@@ -103,9 +104,6 @@ vi.mock("@radix-ui/react-slider", async (importOriginal) => {
   };
 });
 
-/** The spending rule is a setting of the guide, so it takes both switches */
-const SHARE_OF_BALANCE = { spendingGuide: true, dynamicWithdrawal: true };
-
 interface Overrides {
   toggles?: Partial<TogglesState>;
   sliders?: Record<string, number>;
@@ -191,10 +189,7 @@ describe("Target Value control is present in every mode", () => {
   for (const [name, t] of [
     ["basic", {}],
     ["advanced (fixed withdrawals)", { advanced: true }],
-    [
-      "advanced + share of balance",
-      { advanced: true, spendingGuide: true, dynamicWithdrawal: true },
-    ],
+    ["advanced + share of balance", { advanced: true, ...SHARE_OF_BALANCE }],
   ] as const) {
     it(name, () => {
       const html = render({ toggles: t });

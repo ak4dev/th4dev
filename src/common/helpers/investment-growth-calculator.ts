@@ -18,7 +18,13 @@ import {
 } from "../constants/app-constants";
 import { EarlyAccessLedger } from "./early-access";
 import { planFlows, type FlowPlan, type PlanFlows } from "./plan-flows";
-import { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
+import {
+  grossWithdrawal,
+  priceIndex,
+  purchasingPower,
+  spendingIndex,
+  toMonths,
+} from "./plan-time";
 
 export { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
 
@@ -39,7 +45,7 @@ export { grossWithdrawal, priceIndex, toMonths } from "./plan-time";
 export const planAnchor = (): Date => startOfDay(new Date());
 
 /** What a review of a share-of-balance rule takes into account besides the balance */
-export interface ReviewContext {
+interface ReviewContext {
   /** Prices since today, for the floor and the ceiling (see priceIndex) */
   index?: number;
   /** Effective tax on the withdrawal, as a percentage */
@@ -100,19 +106,13 @@ export function dynamicMonthlyWithdrawal(
 }
 
 /**
- * Whether a share-of-balance rule is read afresh this month: in the first
- * month of withdrawals and every 12 months after. It stands in between.
- */
-export const isReviewMonth = (month: number, startMonth: number): boolean =>
-  month >= startMonth && (month - startMonth) % MONTHS_PER_YEAR === 0;
-
-/**
- * What a share-of-balance rule takes out of the account each month from a
- * review on, the one place both engines ask.
+ * What a share-of-balance rule takes out of the account this month, the one
+ * place both engines ask. It is read afresh in the first month of withdrawals
+ * and every 12 months after, and stands in between.
  *
- * The amount in force has risen with prices since the last review where the
- * plan's spending does. It is only changed by a review, though, so what is
- * compared here is what it would be if it were left alone.
+ * At a review the amount in force has risen with prices since the last one,
+ * where the plan's spending does. It is only changed by a review, though, so
+ * what is compared here is what it would be if it were left alone.
  *
  * @param balance - What the account holds before the month's withdrawal
  * @param inForce - What the rule took a month until now
@@ -125,18 +125,16 @@ export function ruleWithdrawal(
   balance: number,
   inForce: number,
 ): number {
-  const { inflationPct, withdrawalTaxPct, spendingKeepsPace } = plan;
-  const risen = spendingKeepsPace
-    ? priceIndex(inflationPct, MONTHS_PER_YEAR)
-    : 1;
+  const sinceStart = month - toMonths(plan.withdrawalStartYear);
+  if (sinceStart < 0 || sinceStart % MONTHS_PER_YEAR !== 0) return inForce;
   return dynamicMonthlyWithdrawal(balance, rule, {
-    index: priceIndex(inflationPct, month),
-    taxPct: withdrawalTaxPct,
+    index: priceIndex(plan.inflationPct, month),
+    taxPct: plan.withdrawalTaxPct,
     income: flows.income[month],
     inForce:
-      month === toMonths(plan.withdrawalStartYear)
+      sinceStart === 0
         ? undefined
-        : inForce * risen,
+        : inForce * spendingIndex(plan, MONTHS_PER_YEAR),
   });
 }
 
@@ -428,20 +426,9 @@ export class InvestmentCalculator {
     };
   }
 
-  /**
-   * Purchasing power of `nominal` dollars `months` from today: the Fisher
-   * deflator (1 + i)^-t, which the FIRE panel's realReturn divides by for
-   * the same inflation slider. Note it is not (1 - i)^t, which understates
-   * purchasing power (at 10% over 30 years by 26%).
-   */
+  /** `nominal` dollars `months` from today, in today's dollars */
   private deflate(nominal: number, months: number): number {
-    return (
-      nominal *
-      Math.pow(
-        1 + this.props.inflationPct / PERCENTAGE_DIVISOR,
-        -months / MONTHS_PER_YEAR,
-      )
-    );
+    return nominal * purchasingPower(this.props.inflationPct, months);
   }
 
   /**
@@ -499,10 +486,8 @@ export class InvestmentCalculator {
           this.props.monthlyContribution * (1 + monthlyGrowthRate);
       }
       // Income the month had no use for is paid in the same way
-      if (flows.surplus[this.monthsElapsed] > 0) {
-        this.nominal +=
-          flows.surplus[this.monthsElapsed] * (1 + monthlyGrowthRate);
-      }
+      this.nominal +=
+        flows.surplus[this.monthsElapsed] * (1 + monthlyGrowthRate);
 
       this.monthsElapsed++;
       this.applyRolloverIfDue();
@@ -526,18 +511,16 @@ export class InvestmentCalculator {
    * net figure would be compared against a gross balance every month.
    */
   private currentWithdrawal(flows: PlanFlows): number {
-    const { dynamicWithdrawal, withdrawalStartYear } = this.props;
+    const { dynamicWithdrawal } = this.props;
     if (!dynamicWithdrawal) return flows.withdrawal[this.monthsElapsed];
-    if (isReviewMonth(this.monthsElapsed, toMonths(withdrawalStartYear))) {
-      this.dynamicMonthly = ruleWithdrawal(
-        dynamicWithdrawal,
-        this.props,
-        flows,
-        this.monthsElapsed,
-        this.nominal,
-        this.dynamicMonthly,
-      );
-    }
+    this.dynamicMonthly = ruleWithdrawal(
+      dynamicWithdrawal,
+      this.props,
+      flows,
+      this.monthsElapsed,
+      this.nominal,
+      this.dynamicMonthly,
+    );
     return this.dynamicMonthly;
   }
 

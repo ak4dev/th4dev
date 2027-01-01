@@ -48,7 +48,7 @@
  * on the plan line - is DELIBERATELY NOT IMPLEMENTED. It
  * would move every non-zero-volatility figure in the app
  * away from the plain reading of the return slider, which
- * the deterministic engine, the Spending Guide, the
+ * the deterministic engine, the target solver, the
  * portfolio schedule and the totals table all treat as the
  * rate they compound. Do not add it to this file alone.
  *
@@ -71,12 +71,9 @@ import {
 import type { DisplayTrack, PlanInputs, ReturnModel } from "../types/types";
 import { bisect } from "./bisect";
 import { EarlyAccessLedger } from "./early-access";
-import {
-  isReviewMonth,
-  ruleWithdrawal,
-  toMonths,
-} from "./investment-growth-calculator";
+import { ruleWithdrawal } from "./investment-growth-calculator";
 import { planFlows, type PlanFlows } from "./plan-flows";
+import { purchasingPower, rollFits, toMonths } from "./plan-time";
 
 /* ---------- Types ---------- */
 
@@ -462,7 +459,7 @@ interface MarketTape {
  * variable: paths are drawn in a loop over one shared stream, and a
  * hoisted regime would let each path inherit the previous path's ending
  * state. Two LANES of the same path are the deliberate exception and are not
- * that bug: see simulatePair.
+ * that bug: see pairedMarkets.
  */
 const startTape = (model: ReturnModel, random: Random): MarketTape => ({
   years: [],
@@ -763,11 +760,12 @@ function followingDraw(
  * One path's pair of draw generators: the leader's, and the follower's
  * reading the leader's market.
  *
- * Exported for the same reason returnDraw is - recovering an annual draw from
- * a compounded balance is lossy, so the assertions that this coupling leaves
- * both marginals alone and lands the correlation on LANE_CORRELATION have to
- * read the scalar draws. Call `a` for a path's whole horizon and then `b` for
- * its whole horizon, which is the order simulatePair consumes them in.
+ * Exported for the same reason returnDraw is - recovering an annual draw from a
+ * compounded balance is lossy, so the assertions that this coupling leaves both
+ * marginals alone and lands the correlation on LANE_CORRELATION have to read
+ * the scalar draws, out of the very function a run draws them with. Call `a`
+ * for a path's whole horizon and then `b` for its whole horizon, which is the
+ * order pairedMarkets consumes them in.
  */
 export function pairedReturnDraws(
   model: ReturnModel,
@@ -828,8 +826,8 @@ const laneMarkets = (params: MonteCarloParams, random: Random): number[][] =>
  * lone run of A. Half of what a correlation changes is therefore provably
  * nothing, which is what makes the rest of it auditable.
  *
- * A's draws come first and then B's, in full passes. The tapes are what carry
- * A's market across to B: one per path, holding at most that path's years.
+ * A's draws come first and then B's, in full passes. Each path's follower
+ * carries A's market across to B, holding at most that path's years.
  *
  * Two lanes on DIFFERENT return models are NOT paired. There is no calibrated
  * correlation between a Gaussian year and a clustered one, and forcing the
@@ -847,18 +845,15 @@ function pairedMarkets(
 ): Markets {
   const model = paramsA.returnModel ?? "normal";
   const modelB = paramsB.returnModel ?? "normal";
-  const latent = latentCorrelation(model);
-  const tapes: MarketTape[] = [];
+  const followers: ReturnDraw[] = [];
   const a = Array.from({ length: paramsA.simCount }, () => {
-    const tape = startTape(model, random);
-    tapes.push(tape);
-    return take(leadingDraw(model, random, tape), yearsDrawn(paramsA));
+    const pair = pairedReturnDraws(model, random);
+    followers.push(pair.b);
+    return take(pair.a, yearsDrawn(paramsA));
   });
-  const b = tapes.map((tape) =>
+  const b = followers.map((follower) =>
     take(
-      modelB === model
-        ? followingDraw(model, random, tape, latent)
-        : returnDraw(modelB, random),
+      modelB === model ? follower : returnDraw(modelB, random),
       yearsDrawn(paramsB),
     ),
   );
@@ -958,11 +953,7 @@ function simulateOnce(
   // rollover after the month that completes injection.month months. What goes
   // out, and when, is in `flows`, the same for both engines.
   const contributionEndMonth = toMonths(contributionStopYear ?? yearsOfGrowth);
-  const withdrawalStartMonth = toMonths(params.withdrawalStartYear);
   const monthlyFeeRate = annualFeePct / PERCENTAGE_DIVISOR / MONTHS_PER_YEAR;
-  // Fisher deflator (1 + i)^-t, not (1 - i)^t; the minus sign belongs to the
-  // exponent, so a zero rate leaves every checkpoint untouched
-  const inflationFactor = 1 + inflationPct / PERCENTAGE_DIVISOR;
 
   let nominal = initialAmount;
   // The two halves of InvestmentCalculator's own depletion rule: a run has run
@@ -996,9 +987,7 @@ function simulateOnce(
     while (next < grid.length && grid[next] === monthsDone) {
       nominalTrack.push(Math.floor(nominal));
       realTrack.push(
-        Math.floor(
-          nominal * Math.pow(inflationFactor, -monthsDone / MONTHS_PER_YEAR),
-        ),
+        Math.floor(nominal * purchasingPower(inflationPct, monthsDone)),
       );
       next++;
     }
@@ -1033,7 +1022,7 @@ function simulateOnce(
     // balance at the start of every withdrawal year. Everything here is
     // already grossed for tax, BEFORE the cap below, so the balance floors at
     // zero instead of going negative paying a tax it cannot afford.
-    if (dynamicWithdrawal && isReviewMonth(month, withdrawalStartMonth)) {
+    if (dynamicWithdrawal) {
       dynamicMonthly = ruleWithdrawal(
         dynamicWithdrawal,
         params,
@@ -1075,9 +1064,7 @@ function simulateOnce(
       nominal += monthlyContribution * (1 + monthlyRate);
     }
     // Income the month had no use for is paid in the same way
-    if (flows.surplus[month] > 0) {
-      nominal += flows.surplus[month] * (1 + monthlyRate);
-    }
+    nominal += flows.surplus[month] * (1 + monthlyRate);
 
     // Apply any rollover due, then record whatever checkpoints land here
     const monthsDone = month + 1;
@@ -1217,17 +1204,23 @@ export function computeBands(
   return bands;
 }
 
-/** One lane's own band set: its balances on `track`, its failures as recorded */
-const bandsOf = (
-  paths: SimPath[],
-  grid: number[],
+/**
+ * One lane put through its markets, as its own band set on its own grid: its
+ * balances on `track`, its failures as recorded.
+ */
+function laneBands(
+  params: MonteCarloParams,
+  markets: number[][],
   track: DisplayTrack,
-): PercentileBand[] =>
-  computeBands(
+): PercentileBand[] {
+  const grid = checkpointMonths(params.yearsOfGrowth);
+  const paths = simulatePaths(params, markets, grid);
+  return computeBands(
     tracked(paths, track),
     grid,
     paths.map((path) => path.ranOutAt),
   );
+}
 
 /**
  * Share of runs, per checkpoint, in which ANY leg of a multi-lane portfolio has
@@ -1367,40 +1360,23 @@ export function runIndividualSimulations(
   track: DisplayTrack = DEFAULT_TRACK,
 ): { a: PercentileBand[]; b: PercentileBand[] } {
   const markets = drawMarkets(paramsA, paramsB, false);
-  const bands = (params: MonteCarloParams, draws: number[][]) => {
-    const grid = checkpointMonths(params.yearsOfGrowth);
-    return bandsOf(simulatePaths(params, draws, grid), grid, track);
+  return {
+    a: laneBands(paramsA, markets.a, track),
+    b: laneBands(paramsB, markets.b, track),
   };
-  return { a: bands(paramsA, markets.a), b: bands(paramsB, markets.b) };
-}
-
-/** What a question about one run of a lane needs besides the plan */
-interface RunOptions {
-  /** The run's market, out of drawMarkets */
-  draws: readonly number[];
-  flows: PlanFlows;
-  /** Nominal balance arriving from the other lane, and the month it does */
-  roll?: { month: number; amount: number };
-  /** Go on to the end after a failure, for a caller that needs the ending */
-  toTheEnd?: boolean;
 }
 
 /**
  * Puts one lane through one market and says how it came out: whether it paid
- * everything it was asked for, and what it holds at its horizon. The ending
- * means nothing for a run that failed, unless it was asked to go on.
+ * everything it was asked for, and what it holds at its horizon. Stopped at its
+ * first failure (`untilDry`), a run has no ending to speak of.
  */
 export function runThrough(
   params: MonteCarloParams,
-  { draws, flows, roll, toTheEnd = false }: RunOptions,
+  options: Omit<SimOptions, "grid">,
 ): { paid: boolean; ending: number } {
-  const path = simulateOnce(params, {
-    grid: [Math.max(0, toMonths(params.yearsOfGrowth))],
-    draws,
-    injection: roll,
-    flows,
-    untilDry: !toTheEnd,
-  });
+  const grid = [Math.max(0, toMonths(params.yearsOfGrowth))];
+  const path = simulateOnce(params, { ...options, grid });
   return {
     paid: path.ranOutAt === undefined && !path.emptyHanded,
     ending: path.nominal[0],
@@ -1426,7 +1402,7 @@ export function runRolloverSimulation(
 ): PercentileBand[] {
   const grid = sharedGrid(paramsA, paramsB);
   const rolloverMonth = Math.max(0, toMonths(paramsA.yearsOfGrowth));
-  const fires = rolloverMonth <= Math.max(0, toMonths(paramsB.yearsOfGrowth));
+  const fires = rollFits(paramsA.yearsOfGrowth, paramsB.yearsOfGrowth);
 
   const { pathsA, pathsB } = simulatePair(
     paramsA,
@@ -1465,7 +1441,5 @@ export function runMonteCarloSimulation(
   params: MonteCarloParams,
   track: DisplayTrack = DEFAULT_TRACK,
 ): PercentileBand[] {
-  const grid = checkpointMonths(params.yearsOfGrowth);
-  const markets = laneMarkets(params, makeRandom(params.seed));
-  return bandsOf(simulatePaths(params, markets, grid), grid, track);
+  return laneBands(params, laneMarkets(params, makeRandom(params.seed)), track);
 }

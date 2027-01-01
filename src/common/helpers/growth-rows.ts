@@ -59,10 +59,12 @@ export interface ChartRow extends Partial<Record<McSeriesKey, McRowBands>> {
   investmentA: number | null;
   investmentB: number | null;
   /**
-   * B's balance once A has rolled into it, on the first of the two rows that
-   * date has. It is what the date closes on, and so what a tooltip there says.
+   * B's balance a moment before A rolled into it, on the date it did, where
+   * `investmentB` is the one the date closes on. The two are the foot and the
+   * top of a jump: joined up from the year before, B's line was already
+   * climbing with money that had yet to arrive.
    */
-  investmentBRolled?: number;
+  investmentBBefore?: number;
 }
 
 export interface ChartRowInputs {
@@ -92,11 +94,6 @@ export interface ChartRowInputs {
  * Builds one chart row per distinct date reached by either lane or by a Monte
  * Carlo band, keyed by months from today. A trailing partial year in one lane
  * therefore gets its own row instead of shifting the other lane's values.
- *
- * The one date with two rows is the one A rolls into B on. B's balance jumps
- * there and nowhere else, so its line has to rise without moving along: joined
- * up from the year before, it was already climbing with money that had yet to
- * arrive.
  */
 export function buildChartRows({
   matrixA,
@@ -136,9 +133,13 @@ export function buildChartRows({
     rowAt(monthsFromToday(entry.x)).investmentA = entry[track];
   for (const entry of matrixBRows)
     rowAt(monthsFromToday(entry.x)).investmentB = entry[track];
-  const landing = advanced ? rollover : undefined;
-  const landsAt = landing && monthsFromToday(landing.after.x);
-  if (landsAt !== undefined) rowAt(landsAt);
+  if (advanced && rollover) {
+    // A year-end already closes on `after`; in the middle of a year B has no
+    // entry of its own
+    const row = rowAt(monthsFromToday(rollover.after.x));
+    row.investmentB = rollover.after[track];
+    row.investmentBBefore = rollover.before[track];
+  }
 
   // Bands are dated by the engine, in the same months-from-today units as the
   // matrices, so a lane with a fractional horizon puts its trailing band on
@@ -163,19 +164,10 @@ export function buildChartRows({
     : "yyyy";
   return [...byMonth.entries()]
     .sort(([a], [b]) => a - b)
-    .flatMap(([m, row]) => {
-      const dated = { ...row, date: format(addMonths(today, m), pattern) };
-      if (!landing || m !== landsAt) return [dated];
-      const rolled = landing.after[track];
-      return [
-        {
-          ...dated,
-          investmentB: landing.before[track],
-          investmentBRolled: rolled,
-        },
-        { date: dated.date, investmentA: null, investmentB: rolled },
-      ];
-    });
+    .map(([m, row]) => ({
+      ...row,
+      date: format(addMonths(today, m), pattern),
+    }));
 }
 
 /* ---------- Ending balance ---------- */

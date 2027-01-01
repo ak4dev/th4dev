@@ -24,6 +24,7 @@ import { displayTrack, endingBalance } from "./growth-rows";
 import { laneCashflows, type Cashflow } from "./cashflow-manager";
 import { parseAmountInput } from "./format";
 import { planFlows } from "./plan-flows";
+import { purchasingPower, rollFits } from "./plan-time";
 import {
   DEFAULT_PROJECTED_GAIN,
   DEFAULT_YEARS_OF_GROWTH,
@@ -227,27 +228,23 @@ export const isRollover = (t: TogglesState) => isTool(t, "rollover");
 export const targetSolvesWithdrawal = (t: TogglesState): boolean =>
   t.advanced && !isDynamic(t);
 
+/** The parts of a plan its dollars at the end are converted by */
+type Horizon = Pick<PlanInputs, "inflationPct" | "yearsOfGrowth">;
+
 /**
- * Today's dollars per nominal dollar at the end of a plan: its own Fisher
- * factor at its horizon, (1 + yearlyInflation / 100) ^ -yearsOfGrowth, computed
- * exactly as the engine deflates its final checkpoint. It used to be read off
- * the ratio of the two floored ending balances, which drifted by a few parts in
- * ten million with every solve and so moved a stored goal by a dollar or two
- * each time it was converted; a drained plan gave it nothing to read at all.
+ * Today's dollars per nominal dollar at the end of a plan, computed exactly as
+ * the engine deflates its final checkpoint. It used to be read off the ratio of
+ * the two floored ending balances, which drifted by a few parts in ten million
+ * with every solve and so moved a stored goal by a dollar or two each time it
+ * was converted; a drained plan gave it nothing to read at all.
  */
-const horizonDeflator = ({
-  inflationPct,
-  yearsOfGrowth,
-}: Pick<PlanInputs, "inflationPct" | "yearsOfGrowth">): number =>
-  Math.pow(
-    1 + inflationPct / PERCENTAGE_DIVISOR,
-    -toMonths(yearsOfGrowth) / MONTHS_PER_YEAR,
-  );
+const horizonDeflator = ({ inflationPct, yearsOfGrowth }: Horizon): number =>
+  purchasingPower(inflationPct, toMonths(yearsOfGrowth));
 
 /** A goal, which is stored nominal, in the units `track` shows it in */
 export const shownGoal = (
   goal: number,
-  plan: Pick<PlanInputs, "inflationPct" | "yearsOfGrowth">,
+  plan: Horizon,
   track: DisplayTrack,
 ): number =>
   track === "real" ? Math.round(goal * horizonDeflator(plan)) : goal;
@@ -579,20 +576,20 @@ export function buildLanes(
   B: Lane;
   /** True when rollover is on AND A finishes within B's horizon */
   rolloverApplied: boolean;
+  /** True when B finishes that day too, which leaves it no time to grow on A */
+  rolloverAtEnd: boolean;
 } {
   const A = buildLane("A", ctx, today);
+  const aYears = A.plan.yearsOfGrowth;
   const bYears = ctx.sliders.yearsOfGrowthB ?? DEFAULT_YEARS_OF_GROWTH;
-  // In whole MONTHS, which is the unit both engines step in and the one
-  // runRolloverSimulation tests. Compared as years, a typed 10.04 beside a 10
-  // declined a roll the simulation then carried out, since both are 120
-  // months: the panel said "Not applied" over a cone that had applied it.
-  const rolloverApplied =
-    isRollover(ctx.toggles) &&
-    toMonths(A.plan.yearsOfGrowth) <= toMonths(bYears);
-  const roll = rolloverApplied
-    ? { amount: A.ending, year: A.plan.yearsOfGrowth }
-    : undefined;
-  return { A, B: buildLane("B", ctx, today, roll), rolloverApplied };
+  const rolloverApplied = isRollover(ctx.toggles) && rollFits(aYears, bYears);
+  const roll = rolloverApplied ? { amount: A.ending, year: aYears } : undefined;
+  return {
+    A,
+    B: buildLane("B", ctx, today, roll),
+    rolloverApplied,
+    rolloverAtEnd: rolloverApplied && rollFits(bYears, aYears),
+  };
 }
 
 /* ---------------- Target Solver ---------------- */
@@ -636,20 +633,9 @@ export function solveLaneTarget(
   if (!targetSolvesWithdrawal(toggles)) {
     return { [targetKey]: stored };
   }
-  // The plan's bound, NOT the span of the withdrawal control. The span has to
-  // close over every stored withdrawal figure or touching one control rewrites
-  // another's value, which made it self-defeating as a solver ceiling: a
-  // withdrawal at the end of its own track was its own ceiling, so the solve
-  // had no headroom, returned the value it started from, and the update
-  // dropped it - the Target thumb moved and the withdrawal did not, silently.
-  // Typing a withdrawal past its track is exactly how a plan lands there, so
-  // the bound failed the plans that most needed solving. See
-  // Lane.withdrawalSolveMax for the figure that replaces it, why it is read
-  // off the balance at the first withdrawal, and why it cannot ratchet.
-  //
-  // A goal is still bounded, and still only ever moves this one input. Where
-  // the bound is what stops it, Lane.targetCapped says so on screen against
-  // the same figure.
+  // The plan's bound, NOT the span of the withdrawal control, which closes over
+  // the very figure being solved for (see Lane.withdrawalSolveMax). Where the
+  // bound is what stops a goal, Lane.targetCapped says so on screen.
   const monthlyWithdrawal = solveForTarget(
     lane.plan,
     target,
