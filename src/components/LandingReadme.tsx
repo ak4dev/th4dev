@@ -123,7 +123,7 @@ const STEPS: ReadonlyArray<string> = [
 
 const OUTPUTS: ReadonlyArray<string> = [
   "Click an ending total for the year-by-year table.",
-  "A line turns orange when an investment ends below where it started. A level dashed line is a target.",
+  "A line turns orange when an investment ends below where it started. A level dashed line is a target, and an upright one is the day A rolls into B.",
   "Percentile rows describe the total. Chance of Running Out rows describe one account each: they are different pools of money.",
 ];
 

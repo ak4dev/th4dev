@@ -873,6 +873,35 @@ describe("rollover", () => {
     expect(rollover({ yearsOfGrowth: 2, yearOfRollover: 1.5 })).toBe(15000);
   });
 
+  it("records the balance either side of it, and on which day", () => {
+    const at = (yearOfRollover: number, yearsOfGrowth = 3) => {
+      const calc = new InvestmentCalculator(
+        makeProps({
+          initialAmount: 10_000,
+          projectedGain: 0,
+          yearsOfGrowth,
+          inflationPct: 10,
+          rollOver: true,
+          investmentToRoll: 5_000,
+          yearOfRollover,
+        }),
+        new Date(2026, 0, 1),
+      );
+      calc.calculateGrowth();
+      return calc.getRollover();
+    };
+    expect(at(1)).toEqual({
+      before: { x: new Date(2027, 0, 1), nominal: 10_000, real: 9_090 },
+      after: { x: new Date(2027, 0, 1), nominal: 15_000, real: 13_636 },
+    });
+    // On no year-end, on the first day and on the last
+    expect(at(1.5)?.after.x).toEqual(new Date(2027, 6, 1));
+    expect(at(0)?.before.nominal).toBe(10_000);
+    expect(at(3)?.after.nominal).toBe(15_000);
+    // And none is recorded where none lands
+    expect(at(4)).toBeUndefined();
+  });
+
   it("a rollover is deflated by its own elapsed time, once", () => {
     // B starts at 0 with 10% inflation; the 5000 arriving at the end of
     // year 1 is one year old, so it is worth 5000 / 1.1 = 4545 today

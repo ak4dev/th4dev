@@ -933,6 +933,7 @@ export default function InvestmentCalculatorModern({
       today,
       track: laneA.track,
       advanced: toggles.advanced,
+      rollover: laneB.calc.getRollover(),
       targetValueA: laneA.displayTarget || undefined,
       targetValueB: laneB.displayTarget || undefined,
       mcBandsA: mcBandsA.length > 0 ? mcBandsA : undefined,
@@ -1018,6 +1019,11 @@ export default function InvestmentCalculatorModern({
           <ToolSwitches
             toggles={toggles}
             rolloverApplied={rolloverApplied}
+            rolloverAtEnd={
+              rolloverApplied &&
+              toMonths(laneA.plan.yearsOfGrowth) ===
+                toMonths(laneB.plan.yearsOfGrowth)
+            }
             updateToggle={updateToggle}
           />
           {(isTool(toggles, "monteCarlo") || guideSimulates(toggles)) && (

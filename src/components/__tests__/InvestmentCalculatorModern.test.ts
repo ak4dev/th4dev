@@ -253,6 +253,24 @@ describe("rollover only lands when it fits inside lane B", () => {
     expect(inputValue(html, "Investment B Years")).toBe("10");
   });
 
+  it("says so when it lands as B ends, where the two never meet before the last day", () => {
+    const note = "Rollover lands on the last day";
+    const rolled = (yearsOfGrowthA: number, yearsOfGrowthB: number) =>
+      render({
+        toggles: { advanced: true, rollover: true },
+        sliders: { yearsOfGrowthA, yearsOfGrowthB },
+      });
+    // Both investments open at 30 years, so this is what the switch alone does
+    expect(rolled(30, 30)).toContain(note);
+    // In whole months, which is what the roll is tested in
+    expect(rolled(10.04, 10)).toContain(note);
+    expect(rolled(20, 30)).not.toContain(note);
+    expect(rolled(30, 20)).not.toContain(note);
+    expect(
+      render({ toggles: { advanced: true, rollover: false } }),
+    ).not.toContain(note);
+  });
+
   it("leaves B's ending balance exactly where rollover-off leaves it", () => {
     const on = render({
       toggles: { advanced: true, rollover: true },

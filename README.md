@@ -10,7 +10,8 @@ no accounts; state persistence is opt-in via localStorage or JSON export.
   withdrawals, fees, and inflation adjustment
 - **Partial years** — horizon, contribution stop year, and withdrawal start
   year all accept fractional values (e.g. `10.5`), resolved to whole months
-- **Rollover** — roll Investment A's ending balance into B at A's finish year
+- **Rollover** — roll Investment A's ending balance into B at A's finish year.
+  The chart marks the day, and B's line rises on it
 - **Target value** — mark a goal for the ending balance: a dashed line on the
   chart, the first year the plan reaches it in the info panel, and an amount the
   Spending Guide leaves behind. The target never moves the assumed return, the

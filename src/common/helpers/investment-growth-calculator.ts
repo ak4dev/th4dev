@@ -8,6 +8,7 @@ import type {
   DynamicWithdrawal,
   InvestmentCalculatorProps,
   LineGraphEntry,
+  RolloverLanding,
 } from "../types/types";
 import {
   MONTHS_PER_YEAR,
@@ -175,6 +176,7 @@ export class InvestmentCalculator {
   private earlyAccess: EarlyAccessLedger | undefined;
   private earlyShortAtMonth: number | undefined;
   private firstDrawMonth: number | undefined;
+  private rollover: RolloverLanding | undefined;
   private conversionTax = 0;
   private cumulativeFees = 0;
   /** Absolute months elapsed since today while simulating */
@@ -235,6 +237,7 @@ export class InvestmentCalculator {
       : undefined;
     this.earlyShortAtMonth = undefined;
     this.firstDrawMonth = undefined;
+    this.rollover = undefined;
     this.conversionTax = 0;
     this.cumulativeFees = 0;
     this.monthsElapsed = 0;
@@ -311,6 +314,17 @@ export class InvestmentCalculator {
    */
   public getFirstDrawMonth(): number | undefined {
     return this.firstDrawMonth;
+  }
+
+  /**
+   * The balance just before and just after a rollover landed, or undefined when
+   * none did. Recorded, like the months around it: a checkpoint is taken after
+   * the roll, so the matrices hold only the second of the two, and a line drawn
+   * up to it from the year before climbs through balances the plan never held.
+   * Only meaningful after calculateGrowth() has been called.
+   */
+  public getRollover(): RolloverLanding | undefined {
+    return this.rollover;
   }
 
   /**
@@ -575,6 +589,8 @@ export class InvestmentCalculator {
     ) {
       return;
     }
+    const before = this.checkpoint(this.monthsElapsed);
     this.nominal += investmentToRoll;
+    this.rollover = { before, after: this.checkpoint(this.monthsElapsed) };
   }
 }

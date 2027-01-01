@@ -295,6 +295,65 @@ describe("entering amounts", () => {
   });
 });
 
+describe("a rollover on the chart", () => {
+  /** The ends of each of B's curves, in the chart's own pixels */
+  const curvesOfB = (page: Page) =>
+    page
+      .locator('.recharts-wrapper path.recharts-curve[name="Investment B"]')
+      .evaluateAll((paths) =>
+        paths.map((path) => {
+          const points = [
+            ...path.getAttribute("d")!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g),
+          ].map(([, x, y]) => [Number(x), Number(y)]);
+          return [points[0], points[points.length - 1]];
+        }),
+      );
+
+  it("lifts B straight up on the day A joins it, under a marker that says so", async () => {
+    await newContext();
+    const page = await open();
+    await turnOn(page, "Advanced", "Rollover");
+    await enter(page, "Investment A Current Amount", "100000");
+    await page.getByText(/^Rollover lands on the last day/).waitFor();
+    await enter(page, "Investment A Years", "20");
+    await page.getByText(/^Rollover lands on the last day/).waitFor({
+      state: "detached",
+    });
+    await page.getByText("A rolls into B", { exact: true }).waitFor();
+
+    const marker = Number(
+      await page
+        .locator(".recharts-reference-line line")
+        .first()
+        .getAttribute("x1"),
+    );
+    const [before, jump, after] = await curvesOfB(page);
+    // Up to the day, straight up on it, and on from there
+    expect(before[1][0]).toBeCloseTo(marker, 1);
+    expect(jump.map(([x]) => x)).toEqual([before[1][0], before[1][0]]);
+    expect(jump[0][1] - jump[1][1]).toBeGreaterThan(40);
+    expect(after[0]).toEqual(jump[1]);
+
+    // The day closes on the balance that includes A's
+    const chart = page.locator(".recharts-wrapper");
+    await chart.scrollIntoViewIfNeeded();
+    const frame = (await chart.boundingBox())!;
+    await page.mouse.move(frame.x + marker, frame.y + frame.height / 2);
+    const tooltip = page.locator(".recharts-tooltip-wrapper");
+    await tooltip.getByText("Year: 2047").waitFor();
+    expect(await tooltip.textContent()).toMatch(
+      /Investment A : \$732\.8KInvestment B : \$806\.1K/,
+    );
+
+    // One line again, and no marker, once it is switched off
+    await turnOn(page, "Rollover");
+    await page
+      .getByText("A rolls into B", { exact: true })
+      .waitFor({ state: "detached" });
+    expect(await curvesOfB(page)).toHaveLength(1);
+  });
+});
+
 describe("dated income and expenses", () => {
   it("are typed in, change the plan, and can be taken out again", async () => {
     await newContext();

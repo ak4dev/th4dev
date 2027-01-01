@@ -17,7 +17,11 @@ import { differenceInCalendarMonths } from "date-fns/differenceInCalendarMonths"
 import { format } from "date-fns/format";
 import { MONTHS_PER_YEAR } from "../constants/app-constants";
 import { planAnchor } from "./investment-growth-calculator";
-import type { DisplayTrack, LineGraphEntry } from "../types/types";
+import type {
+  DisplayTrack,
+  LineGraphEntry,
+  RolloverLanding,
+} from "../types/types";
 import type { PercentileBand } from "./monte-carlo";
 
 /* ---------- Display track ---------- */
@@ -54,6 +58,11 @@ export interface ChartRow extends Partial<Record<McSeriesKey, McRowBands>> {
   date: string;
   investmentA: number | null;
   investmentB: number | null;
+  /**
+   * B's balance once A has rolled into it, on the first of the two rows that
+   * date has. It is what the date closes on, and so what a tooltip there says.
+   */
+  investmentBRolled?: number;
 }
 
 export interface ChartRowInputs {
@@ -66,6 +75,8 @@ export interface ChartRowInputs {
   /** Starting balances; when given, row 0 carries them so the lines start today */
   initialA?: number;
   initialB?: number;
+  /** Where A rolls into B, if it does */
+  rollover?: RolloverLanding;
   /** Monte Carlo bands per series; each band carries its own month */
   bands: Partial<Record<McSeriesKey, PercentileBand[]>>;
   /**
@@ -81,6 +92,11 @@ export interface ChartRowInputs {
  * Builds one chart row per distinct date reached by either lane or by a Monte
  * Carlo band, keyed by months from today. A trailing partial year in one lane
  * therefore gets its own row instead of shifting the other lane's values.
+ *
+ * The one date with two rows is the one A rolls into B on. B's balance jumps
+ * there and nowhere else, so its line has to rise without moving along: joined
+ * up from the year before, it was already climbing with money that had yet to
+ * arrive.
  */
 export function buildChartRows({
   matrixA,
@@ -89,6 +105,7 @@ export function buildChartRows({
   advanced,
   initialA,
   initialB,
+  rollover,
   bands,
   today = planAnchor(),
 }: ChartRowInputs): ChartRow[] {
@@ -119,6 +136,9 @@ export function buildChartRows({
     rowAt(monthsFromToday(entry.x)).investmentA = entry[track];
   for (const entry of matrixBRows)
     rowAt(monthsFromToday(entry.x)).investmentB = entry[track];
+  const landing = advanced ? rollover : undefined;
+  const landsAt = landing && monthsFromToday(landing.after.x);
+  if (landsAt !== undefined) rowAt(landsAt);
 
   // Bands are dated by the engine, in the same months-from-today units as the
   // matrices, so a lane with a fractional horizon puts its trailing band on
@@ -143,10 +163,19 @@ export function buildChartRows({
     : "yyyy";
   return [...byMonth.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([m, row]) => ({
-      ...row,
-      date: format(addMonths(today, m), pattern),
-    }));
+    .flatMap(([m, row]) => {
+      const dated = { ...row, date: format(addMonths(today, m), pattern) };
+      if (!landing || m !== landsAt) return [dated];
+      const rolled = landing.after[track];
+      return [
+        {
+          ...dated,
+          investmentB: landing.before[track],
+          investmentBRolled: rolled,
+        },
+        { date: dated.date, investmentA: null, investmentB: rolled },
+      ];
+    });
 }
 
 /* ---------- Ending balance ---------- */

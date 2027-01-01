@@ -147,11 +147,14 @@ type UpdateToggle = <K extends keyof TogglesState>(
 export const ToolSwitches = memo(function ToolSwitches({
   toggles,
   rolloverApplied,
+  rolloverAtEnd,
   updateToggle,
 }: {
   toggles: TogglesState;
   /** Whether the rollover that is switched on can actually happen */
   rolloverApplied: boolean;
+  /** Whether it happens as B ends too, which leaves B no time to grow on it */
+  rolloverAtEnd: boolean;
   updateToggle: UpdateToggle;
 }) {
   return (
@@ -196,6 +199,13 @@ export const ToolSwitches = memo(function ToolSwitches({
               Rollover is on but cannot land: Investment A finishes after
               Investment B's horizon ends, so there is no B left to roll into.
               Shorten A's Years or lengthen B's.
+            </HelperText>
+          )}
+          {rolloverAtEnd && (
+            <HelperText>
+              Rollover lands on the last day: Investment B ends when A does, so
+              the two run side by side and A's money never grows in B. Shorten
+              A's Years or lengthen B's.
             </HelperText>
           )}
         </>

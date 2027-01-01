@@ -28,6 +28,13 @@ export interface LineGraphEntry {
   real: number;
 }
 
+/** A balance on either side of the moment another investment rolls into it */
+export interface RolloverLanding {
+  before: LineGraphEntry;
+  /** The same date, with the other investment's ending balance added */
+  after: LineGraphEntry;
+}
+
 /**
  * Which of a LineGraphEntry's two tracks a view prints. Resolved from the
  * Inflated toggle at the render boundary (see `displayTrack` in growth-rows),

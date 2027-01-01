@@ -289,6 +289,102 @@ describe("buildChartRows", () => {
   });
 });
 
+describe("buildChartRows – where A rolls into B", () => {
+  const landing = (months: number, before: number, after: number) => ({
+    before: entry(addMonths(TODAY, months), before, before - 1),
+    after: entry(addMonths(TODAY, months), after, after - 1),
+  });
+  const rows = (
+    over: Partial<Parameters<typeof buildChartRows>[0]> = {},
+    track: "nominal" | "real" = "nominal",
+  ) =>
+    buildChartRows({
+      matrixA: yearlyMatrix([110, 120]),
+      matrixB: yearlyMatrix([50, 180, 200]),
+      track,
+      advanced: true,
+      initialA: 100,
+      initialB: 40,
+      rollover: landing(24, 60, 180),
+      bands: {},
+      ...over,
+    });
+  const line = (r: ReturnType<typeof rows>) =>
+    r.map(({ date, investmentA, investmentB }) => [
+      date,
+      investmentA,
+      investmentB,
+    ]);
+
+  it("B's line stands still and jumps, on the day and not in the year before", () => {
+    expect(line(rows())).toEqual([
+      ["2026", 100, 40],
+      ["2027", 110, 50],
+      // A's line ends here, beside both of B's balances
+      ["2028", 120, 60],
+      ["2028", null, 180],
+      ["2029", null, 200],
+    ]);
+  });
+
+  it("says on the first of the two rows what the day closes on", () => {
+    expect(rows().map((r) => r.investmentBRolled)).toEqual([
+      undefined,
+      undefined,
+      180,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("keeps the jump on the track being drawn", () => {
+    const [before, after] = rows({}, "real").slice(2, 4);
+    expect([before.investmentB, after.investmentB]).toEqual([59, 179]);
+    expect(before.investmentBRolled).toBe(179);
+  });
+
+  it("gives B a balance of its own in the middle of a year", () => {
+    // A ends after a year and a half, where B has no year-end to read
+    const half = rows({
+      matrixA: [...yearlyMatrix([110]), entry(addMonths(TODAY, 18), 115)],
+      rollover: landing(18, 55, 170),
+    });
+    expect(line(half)).toEqual([
+      ["2026-01", 100, 40],
+      ["2027-01", 110, 50],
+      ["2027-07", 115, 55],
+      ["2027-07", null, 170],
+      ["2028-01", null, 180],
+      ["2029-01", null, 200],
+    ]);
+  });
+
+  it("can land on the first day", () => {
+    const first = rows({ matrixA: [], rollover: landing(0, 40, 140) });
+    expect(line(first).slice(0, 2)).toEqual([
+      ["2026", 100, 40],
+      ["2026", null, 140],
+    ]);
+  });
+
+  it("carries a band once, on the day it describes", () => {
+    const banded = rows({
+      bands: { mc: [0, 12, 24, 36].map((m) => band(m, 200)) },
+    });
+    expect(banded.map((r) => r.mc?.p50)).toEqual([
+      200,
+      200,
+      200,
+      undefined,
+      200,
+    ]);
+  });
+
+  it("draws nothing of it where B is not drawn", () => {
+    expect(rows({ advanced: false })).toHaveLength(3);
+  });
+});
+
 describe("buildChartRows – the plan's anchor", () => {
   const anchor = new Date(2030, 5, 10);
 
